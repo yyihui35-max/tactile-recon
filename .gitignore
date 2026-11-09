@@ -1,0 +1,20 @@
+# 试验区
+sandbox/
+# Python 缓存
+__pycache__/
+*.pyc
+# 系统和编辑器
+.DS_Store
+.idea/
+.vscode/
+# 数据一律不进仓库
+*.avi
+*.mp4
+*.mov
+*.ply
+*.stl
+*.npy
+*.npz
+*.pkl
+*.pth
+*.pt
