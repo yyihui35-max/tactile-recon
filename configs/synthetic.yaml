@@ -1,0 +1,43 @@
+# 合成测试数据生成器的全部参数。
+# 长度单位一律是毫米（mm），角度单位见参数名里的 deg。
+
+sensor:
+  width: 320            # 图像宽（像素）
+  height: 240           # 图像高（像素）
+  mm_per_px: 0.0634     # 每个像素多少毫米
+  h_sign: -1            # 局部高度 H = h_sign * surface，默认 -1
+
+object:
+  object_w: 80.0        # 物体矩形宽（mm）
+  object_h: 30.0        # 物体矩形高（mm）
+  A: 0.3                # 大起伏振幅（mm）
+  Lx: 60.0              # 大起伏在 x 方向的波长（mm）
+  Ly: 80.0              # 大起伏在 y 方向的波长（mm）
+  n_bumps: 25           # 高斯鼓包个数
+  bump_h_min: 0.05      # 鼓包高度下限（mm）
+  bump_h_max: 0.15      # 鼓包高度上限（mm）
+  bump_sigma_min: 0.5   # 鼓包宽度下限（mm）
+  bump_sigma_max: 1.5   # 鼓包宽度上限（mm）
+  n_texture: 400        # 细纹理个数
+  texture_h: 0.02       # 细纹理高度（mm，正负各一半）
+  texture_sigma: 0.15   # 细纹理宽度（mm）
+  scratch_polyline: [[10.0, 8.0], [40.0, 13.0], [70.0, 22.0]]  # 划痕折线顶点（mm）
+  scratch_depth: 0.05   # 划痕深度（mm）
+  scratch_halfwidth: 0.15  # 划痕半宽（mm）
+
+scan:
+  overlap: 0.5          # 相邻块的重叠比例
+  margin: 1.0           # 第一块中心相对块宽/2 向外多出的量（mm）
+  yaw_max_deg: 10.0     # 每块绕 z 轴旋转角的最大绝对值（度）
+  jitter_mm: 0.5        # 每块中心位置的随机抖动幅度（mm）
+  contact_ratio: 0.9    # 接触椭圆半轴相对图像半宽/半高的比例
+  contact_jitter_px: 10 # 接触椭圆中心相对图像中心的随机偏移（像素）
+
+errors:
+  enable_height_errors: true   # 是否加高度误差（偏移、倾斜、噪声）
+  offset_max: 0.05             # 常数偏移 b 的幅度（mm）
+  tilt_max: 0.005              # 倾斜 ax、ay 的幅度（mm/mm）
+  noise_std: 0.002             # 高斯噪声标准差（mm）
+  enable_pose_errors: false    # 是否给 registration/poses.csv 加位姿误差
+  pose_noise_t_mm: 0.05        # 平移误差标准差（mm）
+  pose_noise_deg: 0.2          # 旋转误差标准差（度）
