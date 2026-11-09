@@ -26,3 +26,14 @@ registration:
     n_octave_layers: 3
   mesh:                        # 拼网格（utils.py 第 87 行 get_backproj_weights_and_pointcloud 默认值）
     backproj_dist_threshold_m: 0.003   # 邻居高度相差超过 3 mm 不参与平均。注意单位是米，和原版一致
+
+capture:
+  warmup_frames: 50              # 打开相机后先丢掉的帧数（自动曝光要稳定）
+  no_contact_seconds: 2.0        # 开头保持不接触的秒数，开头这些帧用来估计背景
+  width: 320                     # 处理用的图像大小，和 GelSLAM 一致
+  height: 240
+  default_native: [3280, 2464]   # GelSLAM config.yaml 的 raw_imgw/raw_imgh
+  candidate_native_sizes: [[3280, 2464], [1640, 1232], [1920, 1080], [1280, 960], [640, 480]]
+  mm_per_px: 0.0634              # GelSLAM config.yaml 的 ppmm（每像素多少毫米，裁剪缩放到 320×240 后）
+  calibration: "reference/gelslam_dataset/gelsight_calibrations/gelsight1/model/nnmodel.pth"
+  drift_warn_gray: 2.0           # check_camera drift：通道平均值变化超过多少灰度就警告
