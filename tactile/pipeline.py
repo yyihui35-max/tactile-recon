@@ -1,1 +1,118 @@
-"""总流程：按顺序调用各模块，一个函数跑完 读取 -> 局部形貌 -> 配准 -> 融合 -> 缺陷。"""
+"""总流程：按顺序调用各模块，一个函数跑完 读取 -> 局部形貌 -> 配准 -> 融合 -> 缺陷。
+
+目前（v0）只做到配准：读视频 → 局部形貌 → 跟踪/关键帧/回环/位姿图 → GelSLAM 原法拼网格。
+"""
+import datetime
+import glob
+import logging
+import os
+import time
+
+import yaml
+
+from tactile.io import project as proj_io
+from tactile.io.paths import REPO_ROOT
+from tactile.io.scan import iter_video_frames, read_scan
+from tactile.registration import RegistrationSession
+from tactile.sensor import LocalShapeEstimator, frame_arrays_mm
+
+logger = logging.getLogger("tactile.pipeline")
+
+DEFAULT_CONFIG_PATH = os.path.join(REPO_ROOT, "configs", "default.yaml")
+
+
+def load_config(path=None):
+    """读参数文件，默认 configs/default.yaml。"""
+    with open(path or DEFAULT_CONFIG_PATH, "r") as f:
+        return yaml.safe_load(f)
+
+
+def setup_logging(log_dir):
+    """统一配置日志：logger "tactile" 下所有模块同时写到终端（INFO）和 logs/run_*.log（DEBUG）。
+
+    :return: 日志文件路径。
+    """
+    os.makedirs(log_dir, exist_ok=True)
+    log_path = os.path.join(log_dir, datetime.datetime.now().strftime("run_%Y%m%d_%H%M%S.log"))
+    root = logging.getLogger("tactile")
+    root.setLevel(logging.DEBUG)
+    for h in list(root.handlers):
+        root.removeHandler(h)
+        h.close()
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%H:%M:%S")
+    fh = logging.FileHandler(log_path, encoding="utf-8")
+    fh.setLevel(logging.DEBUG)
+    fh.setFormatter(fmt)
+    sh = logging.StreamHandler()
+    sh.setLevel(logging.INFO)
+    sh.setFormatter(fmt)
+    root.addHandler(fh)
+    root.addHandler(sh)
+    root.propagate = False
+    return log_path
+
+
+def run(input_dir, project_dir, config):
+    """跑一次处理：读输入 → 局部形貌 → 配准 → 写项目文件夹。
+
+    :param input_dir: 输入文件夹（raw/<扫描名>/ 或 GelSLAM 数据集的物体文件夹）。
+    :param project_dir: 输出的项目文件夹（不存在会新建；已存在则覆盖本流程写的文件）。
+    :param config: 参数字典（load_config() 的结果）。
+    :return: 字典，含各阶段耗时和关键帧数等摘要。
+    """
+    proj_io.make_project_dirs(project_dir)
+    log_path = setup_logging(os.path.join(project_dir, "logs"))
+    logger.info("项目文件夹 %s，日志 %s", project_dir, log_path)
+    t_start = time.time()
+
+    scan = read_scan(input_dir)
+    proj_io.write_config_used(project_dir, config)
+    proj_io.write_project_yaml(project_dir, scan.input_dir, scan.mm_per_px, scan.width, scan.height)
+
+    # 局部形貌 + 配准，逐帧进行
+    estimator = LocalShapeEstimator(scan.calibration_path, scan.mm_per_px, config["sensor"], scan.background_frames)
+    session = RegistrationSession(scan.mm_per_px, config["registration"])
+    t_sensor = 0.0
+    t_reg = 0.0
+    n_frames = 0
+    for fid, image in iter_video_frames(scan):
+        n_frames += 1
+        t0 = time.time()
+        frame = estimator.process(image)
+        t1 = time.time()
+        t_sensor += t1 - t0
+        if frame is not None:
+            session.process_frame(frame, fid)
+        t_reg += time.time() - t1
+        if n_frames % 200 == 0:
+            logger.info("已处理 %d 帧，关键帧 %d 个", n_frames, session.keyframedb.size())
+    logger.info("视频读完：共 %d 帧", n_frames)
+
+    t0 = time.time()
+    result = session.finalize()
+    t_mesh = time.time() - t0
+
+    # 写 local/（旧的 kf_*.npz 先删掉，免得关键帧变少时残留）
+    for old in glob.glob(os.path.join(project_dir, "local", "kf_*.npz")):
+        os.remove(old)
+    for kf in session.keyframedb.keyframes:
+        arrays = frame_arrays_mm(kf, scan.mm_per_px)
+        proj_io.write_keyframe_npz(proj_io.keyframe_npz_path(project_dir, kf.kid), **arrays)
+    proj_io.write_keyframes_csv(os.path.join(project_dir, "local", "keyframes.csv"), result["keyframes"])
+
+    # 写 registration/
+    reg_dir = os.path.join(project_dir, "registration")
+    proj_io.write_poses_csv(os.path.join(reg_dir, "poses.csv"), result["poses"])
+    proj_io.write_edges_csv(os.path.join(reg_dir, "edges.csv"), result["edges"])
+    proj_io.write_mesh_ply(os.path.join(reg_dir, "baseline_mesh.ply"), result["vertices_mm"], result["faces"])
+
+    summary = {
+        "n_frames": n_frames,
+        "n_keyframes": len(result["keyframes"]),
+        "n_vertices": int(len(result["vertices_mm"])),
+        "n_faces": int(len(result["faces"])),
+        "runtime_s": {"sensor": round(t_sensor, 1), "registration": round(t_reg + t_mesh, 1),
+                      "total": round(time.time() - t_start, 1)},
+    }
+    logger.info("完成：%s", summary)
+    return summary

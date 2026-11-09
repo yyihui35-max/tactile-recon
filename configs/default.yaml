@@ -1,1 +1,28 @@
 # 所有参数放这里，代码里不写死数字。各模块的参数在对应任务里补充。
+# 默认值全部取自 GelSLAM 原版（config.yaml 和代码里的固定值），出处写在每行后面。
+
+sensor:
+  background_frames: 10        # 开头多少帧求平均当背景；raw/ 的 meta.yaml 里写了就用 meta 的（tracker.py 第 95 行固定 10）
+  contact_mode: standard       # gs_sdk Reconstructor 的接触模式：standard / flat
+  color_dist_threshold: 15     # 接触掩码：和背景的颜色差阈值（config.yaml contact_mask_config）
+  height_threshold: 0.2        # 接触掩码：比第 85 百分位低多少 mm 才算接触（config.yaml contact_mask_config）
+  contact_threshold: 500       # 腐蚀后接触像素数 ≥ 这个才算"在接触"（config.yaml track_config）
+
+registration:
+  track:                       # 帧间跟踪 NormalFlow 的验收阈值（config.yaml track_config）
+    scr_threshold: 0.3
+    ccs_threshold: 0.7
+  pose_graph:                  # 回环和位姿图（config.yaml pose_graph_config）
+    coverage_graph_overlap_threshold: 50
+    min_sift_inliers: 8
+    scr_threshold: 0.3
+    ccs_threshold: 0.7
+    ransac_max_iters: 100              # pose_graph.py 第 101 行
+    ransac_reproj_threshold: 3         # 像素，pose_graph.py 第 102 行
+    noise_sigma_rot: [0.01, 0.01, 0.01]       # 弧度，pose_graph.py 第 11 行
+    noise_sigma_trans_mm: [0.1, 0.1, 0.1]     # 毫米，pose_graph.py 第 11 行
+  sift:                        # 关键帧 SIFT 特征（keyframe.py 第 216 行）
+    contrast_threshold: 0.02
+    n_octave_layers: 3
+  mesh:                        # 拼网格（utils.py 第 87 行 get_backproj_weights_and_pointcloud 默认值）
+    backproj_dist_threshold_m: 0.003   # 邻居高度相差超过 3 mm 不参与平均。注意单位是米，和原版一致
