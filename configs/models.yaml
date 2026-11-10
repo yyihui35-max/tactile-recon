@@ -1,0 +1,6 @@
+neu_det_yolo26n:
+  class: tactile.inference.yolo_model.YoloModel
+  weights: models/neu_det_yolo26n/best.pt
+  conf: 0.25
+  imgsz: 320
+  device: mps

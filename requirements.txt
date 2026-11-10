@@ -2,10 +2,11 @@
 # 安装：pip install -r requirements.txt
 # 只有 opencv 锁死版本；其他给下限，镜像源上版本稍旧也能装
 # 注意：不要再装 opencv-python-headless / opencv-contrib-python
-numpy>=2.0,<3
+numpy>=2.3.5,<3   # ultralytics 在 macOS 上排除 2.0–2.3.4，所以实际下限是 2.3.5
 opencv-python==4.11.0.86
 scipy>=1.14
 torch>=2.5
+ultralytics==8.4.208
 gtsam>=4.2
 trimesh>=4.0
 scikit-image>=0.24
