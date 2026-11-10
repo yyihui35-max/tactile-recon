@@ -106,6 +106,27 @@ def read_keyframes_csv(path):
 
 # ---------- registration/ ----------
 
+def orthonormalize_rotation(R):
+    """把 3×3 矩阵正交化成严格的旋转矩阵（用 SVD）。
+
+    配准算出来的 R 会有很小的数值误差，直接写文件后读回来可能不满足
+    R^T R = I。这里用 U @ Vt 把它投影到最近的旋转矩阵上：
+    如果 det(U @ Vt) 是 -1（成了镜像），把 U 最后一列取反再算一次。
+
+    :param R: 3×3 矩阵。
+    :return: 正交化后的 3×3 矩阵。
+    """
+    R = np.asarray(R, dtype=np.float64)
+    U, _, Vt = np.linalg.svd(R)
+    R_fixed = U @ Vt
+    if np.linalg.det(R_fixed) < 0:
+        # 行列式是 -1 说明成了镜像，把 U 最后一列取反再算
+        U = U.copy()
+        U[:, -1] *= -1
+        R_fixed = U @ Vt
+    return R_fixed
+
+
 def write_poses_csv(path, poses):
     """写 poses.csv（接口约定 4.3）。
 
@@ -116,7 +137,17 @@ def write_poses_csv(path, poses):
         writer.writerow(POSE_HEADER)
         for p in poses:
             T = np.asarray(p["T"], dtype=np.float64)
-            values = [f"{v:.9g}" for v in T[:3, :].flatten()]
+            # 写之前先把旋转部分正交化成严格旋转矩阵，平移不动
+            R = T[:3, :3]
+            R_fixed = orthonormalize_rotation(R)
+            max_change = float(np.max(np.abs(R_fixed - R)))
+            if max_change > 1e-3:
+                logger.warning("位姿 kid=%s 的旋转部分正交化前后差 %.3g，配准结果可能有问题",
+                               p.get("kid"), max_change)
+            T_fixed = T.copy()
+            T_fixed[:3, :3] = R_fixed
+            # 用 17 位有效数字，读回来还能保持 1e-12 量级的正交性
+            values = [f"{v:.17g}" for v in T_fixed[:3, :].flatten()]
             writer.writerow([int(p["kid"]), int(p["group"]), int(p["kept"])] + values)
 
 

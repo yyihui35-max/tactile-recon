@@ -136,3 +136,49 @@ def test_default_config_has_required_keys():
     reg = cfg["registration"]
     assert {"scr_threshold", "ccs_threshold"} <= set(reg["track"])
     assert {"coverage_graph_overlap_threshold", "min_sift_inliers"} <= set(reg["pose_graph"])
+
+
+def test_orthonormalize_rotation():
+    """带 1e-5 噪声的 30° 旋转矩阵，正交化后是严格旋转，且和原矩阵很接近。"""
+    theta = np.deg2rad(30.0)
+    R = np.array([
+        [np.cos(theta), -np.sin(theta), 0.0],
+        [np.sin(theta), np.cos(theta), 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    rng = np.random.default_rng(20261109)
+    R_noisy = R + rng.normal(scale=1e-5, size=(3, 3))
+
+    R_fixed = proj_io.orthonormalize_rotation(R_noisy)
+
+    assert np.max(np.abs(R_fixed.T @ R_fixed - np.eye(3))) < 1e-12
+    assert abs(np.linalg.det(R_fixed) - 1.0) < 1e-12
+    assert np.max(np.abs(R_fixed - R)) < 1e-4
+
+
+def test_write_poses_csv_is_orthonormal(tmp_path):
+    """write_poses_csv 写出的旋转部分是严格旋转，平移部分保持不变。"""
+    theta = np.deg2rad(30.0)
+    R = np.array([
+        [np.cos(theta), -np.sin(theta), 0.0],
+        [np.sin(theta), np.cos(theta), 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    rng = np.random.default_rng(20261109)
+    R_noisy = R + rng.normal(scale=1e-5, size=(3, 3))
+
+    T = np.eye(4)
+    T[:3, :3] = R_noisy
+    T[:3, 3] = [1.5, -2.0, 0.3]
+
+    path = tmp_path / "poses.csv"
+    proj_io.write_poses_csv(str(path), [{"kid": 0, "group": 0, "kept": 1, "T": T}])
+
+    poses = proj_io.read_poses_csv(str(path))
+    assert len(poses) == 1
+    T_back = poses[0]["T"]
+    R_back = T_back[:3, :3]
+
+    assert np.max(np.abs(R_back.T @ R_back - np.eye(3))) < 1e-12
+    assert abs(np.linalg.det(R_back) - 1.0) < 1e-12
+    assert np.max(np.abs(T_back[:3, 3] - T[:3, 3])) < 1e-6

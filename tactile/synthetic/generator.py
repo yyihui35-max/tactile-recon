@@ -25,6 +25,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
+from tactile.io.project import git_short_hash
+
 logger = logging.getLogger("tactile.synthetic")
 
 # 计算高斯鼓包时，如果某个鼓包的中心离数组边界超过这么多倍 sigma，
@@ -602,6 +604,7 @@ def _write_project_yaml(path, config, created):
         "raw": None,
         "synthetic": True,
         "created": created,
+        "code_version": git_short_hash(),
         "mm_per_px": float(sensor["mm_per_px"]),
         "width": int(sensor["width"]),
         "height": int(sensor["height"]),

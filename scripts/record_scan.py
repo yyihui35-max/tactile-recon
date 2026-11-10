@@ -189,36 +189,40 @@ def main():
         window_name = "record_scan (q to stop)"
         start = time.perf_counter()
 
-        while True:
-            ok, raw = source.read()
-            if not ok or raw is None:
-                logger.info("视频源读完，停止")
-                break
+        try:
+            while True:
+                ok, raw = source.read()
+                if not ok or raw is None:
+                    logger.info("视频源读完，停止")
+                    break
 
-            processed, this_crop = to_processing_size(raw, width, height)
-            if this_crop != crop_name:
-                logger.warning("裁剪方式从 %s 变成 %s", crop_name, this_crop)
-                crop_name = this_crop
+                processed, this_crop = to_processing_size(raw, width, height)
+                if this_crop != crop_name:
+                    logger.warning("裁剪方式从 %s 变成 %s", crop_name, this_crop)
+                    crop_name = this_crop
 
-            writer.write(processed)
-            frame_count += 1
-            elapsed = time.perf_counter() - start
+                writer.write(processed)
+                frame_count += 1
+                elapsed = time.perf_counter() - start
 
-            if show_preview:
-                try:
-                    cv2.imshow(window_name, draw_status(processed, elapsed, frame_count,
-                                                        no_contact_seconds))
-                    key = cv2.waitKey(1) & 0xFF
-                    if key == ord("q"):
-                        logger.info("按下 q，停止")
-                        break
-                except Exception as error:  # 没有图形界面时会在这里报错
-                    logger.warning("打不开预览窗口，改为无预览录制：%s", error)
-                    show_preview = False
+                if show_preview:
+                    try:
+                        cv2.imshow(window_name, draw_status(processed, elapsed, frame_count,
+                                                            no_contact_seconds))
+                        key = cv2.waitKey(1) & 0xFF
+                        if key == ord("q"):
+                            logger.info("按下 q，停止")
+                            break
+                    except Exception as error:  # 没有图形界面时会在这里报错
+                        logger.warning("打不开预览窗口，改为无预览录制：%s", error)
+                        show_preview = False
 
-            if elapsed >= args.max_seconds:
-                logger.info("到 --max-seconds=%.1f 秒，停止", args.max_seconds)
-                break
+                if elapsed >= args.max_seconds:
+                    logger.info("到 --max-seconds=%.1f 秒，停止", args.max_seconds)
+                    break
+
+        except KeyboardInterrupt:
+            logger.info("收到 Ctrl+C，停止")
 
         if show_preview:
             cv2.destroyAllWindows()
