@@ -12,5 +12,5 @@ trimesh>=4.0
 scikit-image>=0.24
 pyyaml
 matplotlib
-gradio>=5.0
+gradio==6.31.0
 streamlit>=1.40
