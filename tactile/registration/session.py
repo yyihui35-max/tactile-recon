@@ -6,6 +6,8 @@
     result = session.finalize()
 
 finalize 返回的位姿和网格已经换成接口约定的世界坐标系（被保留的最大组里第一个关键帧）、单位 mm。
+另外 finalize 还返回三种只用于跟踪评测的位姿（接口约定 v0.5，都在位姿图起点系、不做世界系变换）：
+poses_odometry（每个关键帧只靠跟踪链）、frame_poses（每帧，优化后）、frame_poses_odometry（每帧，只靠跟踪链）。
 """
 import logging
 
@@ -45,13 +47,17 @@ class RegistrationSession:
         self.parent_groups_info = ParentGroupsInfo()
         self.overlap_threshold = registration_config["pose_graph"]["coverage_graph_overlap_threshold"]
         self.coverage_graph = CoverageGraph(self.overlap_threshold)
+        # 每个跟踪成功的帧记一条：视频帧号 → (参考关键帧 kid, ref_T_curr 米)。只用于输出逐帧位姿，不影响算法
+        self.frame_tracks = {}
 
     def process_frame(self, frame, video_fid):
         """处理一帧（sensor 模块算好的 Frame）。没接触的帧直接跳过。"""
         out = self.tracker.track(frame, video_fid)
         if out is None:
             return
-        _, new_kfs = out
+        frame_result, new_kfs = out
+        self.frame_tracks[video_fid] = (int(frame_result.ref_kid),
+                                        np.array(frame_result.ref_T_curr, dtype=np.float64))
         for new_kf in new_kfs:
             self._insert_and_close_loops(new_kf)
 
@@ -144,5 +150,56 @@ class RegistrationSession:
         n_rej = sum(1 for e in edges if e["type"] == "loop" and not e["accepted"])
         logger.info("关键帧共 %d 个，跟踪段 %d 个，回环 %d 条（另有 %d 个候选被 NormalFlow 拒绝）",
                     n, kdb.curr_trial_group + 1, n_loop, n_rej)
+        poses_odometry, frame_poses, frame_poses_odometry = self._tracking_poses(group_of, active_parent_group)
         return {"keyframes": keyframes, "poses": poses, "edges": edges,
-                "vertices_mm": vertices_mm, "faces": faces, "T_world_start": T_world_start}
+                "vertices_mm": vertices_mm, "faces": faces, "T_world_start": T_world_start,
+                "poses_odometry": poses_odometry, "frame_poses": frame_poses,
+                "frame_poses_odometry": frame_poses_odometry}
+
+    def _tracking_poses(self, group_of, active_parent_group):
+        """整理跟踪评测用的三种位姿（单位 mm，位姿图起点系，不做世界系变换）。
+
+        - 关键帧里程计位姿：同一跟踪段内把 ref_T_curr 连乘，新段开头重新从单位阵开始（没有回环、没有优化，
+          就是论文里 NF-KF 的结果）。
+        - 逐帧优化位姿 = 参考关键帧的优化位姿 × 这一帧相对参考关键帧的跟踪结果。
+        - 逐帧里程计位姿 = 参考关键帧的里程计位姿 × 同一个跟踪结果。
+        本身是关键帧的帧，直接用这个关键帧自己的位姿（kid_ref 写它自己）。
+
+        :param group_of: 每个关键帧所在的组号（finalize 里算好的）。
+        :param active_parent_group: 被保留的最大组的组号。
+        :return: (poses_odometry, frame_poses, frame_poses_odometry)
+            poses_odometry: [{kid, group(=跟踪段号), kept(=1), T}]
+            frame_poses / frame_poses_odometry: [{fid, kid_ref, group, kept, valid, T}]，跟踪成功的帧才有；
+            没接触的帧由 pipeline 按视频总帧数补成 valid=0。
+        """
+        kdb, sols = self.keyframedb, self.pose_graph_solutions
+        n = sols.size()
+        # 关键帧里程计位姿（米）
+        odo_m = []
+        for k in range(n):
+            kf = kdb[k]
+            if kf.is_new_trial():
+                odo_m.append(np.eye(4))
+            else:
+                odo_m.append(odo_m[k - 1] @ np.array(kf.ref_T_curr, dtype=np.float64))
+        poses_odometry = [{"kid": kdb[k].kid, "group": int(kdb[k].trial_group), "kept": 1, "T": _to_mm(odo_m[k])}
+                          for k in range(n)]
+
+        kidx_of_kid = {kdb[k].kid: k for k in range(n)}
+        kidx_of_fid = {kdb[k].fid: k for k in range(n)}
+        frame_poses, frame_poses_odometry = [], []
+        for fid in sorted(self.frame_tracks):
+            if fid in kidx_of_fid:
+                k = kidx_of_fid[fid]
+                ref_T_curr = np.eye(4)
+            else:
+                ref_kid, ref_T_curr = self.frame_tracks[fid]
+                k = kidx_of_kid[ref_kid]
+            kept = int(group_of[k] == active_parent_group)
+            T_opt = np.array(sols[k], dtype=np.float64) @ ref_T_curr
+            T_odo = odo_m[k] @ ref_T_curr
+            frame_poses.append({"fid": fid, "kid_ref": kdb[k].kid, "group": group_of[k], "kept": kept,
+                                "valid": 1, "T": _to_mm(T_opt)})
+            frame_poses_odometry.append({"fid": fid, "kid_ref": kdb[k].kid, "group": int(kdb[k].trial_group),
+                                         "kept": 1, "valid": 1, "T": _to_mm(T_odo)})
+        return poses_odometry, frame_poses, frame_poses_odometry

@@ -1,0 +1,44 @@
+# 跟踪精度评测专用参数（任务卡 10）：复制自 default.yaml，只改了 registration.track.ccs_threshold。
+# 论文第 V-B 节：跟踪实验 CCS 阈值 0.85（重建用 0.7）。pose_graph 里的阈值不改。
+# 所有参数放这里，代码里不写死数字。各模块的参数在对应任务里补充。
+# 默认值全部取自 GelSLAM 原版（config.yaml 和代码里的固定值），出处写在每行后面。
+
+sensor:
+  background_frames: 10        # 开头多少帧求平均当背景；raw/ 的 meta.yaml 里写了就用 meta 的（tracker.py 第 95 行固定 10）
+  contact_mode: standard       # gs_sdk Reconstructor 的接触模式：standard / flat
+  color_dist_threshold: 15     # 接触掩码：和背景的颜色差阈值（config.yaml contact_mask_config）
+  height_threshold: 0.2        # 接触掩码：比第 85 百分位低多少 mm 才算接触（config.yaml contact_mask_config）
+  contact_threshold: 500       # 腐蚀后接触像素数 ≥ 这个才算"在接触"（config.yaml track_config）
+
+registration:
+  track:                       # 帧间跟踪 NormalFlow 的验收阈值（config.yaml track_config）
+    scr_threshold: 0.3
+    ccs_threshold: 0.85        # 论文第 V-B 节跟踪实验用 0.85（default.yaml 是 0.7）
+  pose_graph:                  # 回环和位姿图（config.yaml pose_graph_config）
+    coverage_graph_overlap_threshold: 50
+    min_sift_inliers: 8
+    scr_threshold: 0.3
+    ccs_threshold: 0.7
+    ransac_max_iters: 100              # pose_graph.py 第 101 行
+    ransac_reproj_threshold: 3         # 像素，pose_graph.py 第 102 行
+    noise_sigma_rot: [0.01, 0.01, 0.01]       # 弧度，pose_graph.py 第 11 行
+    noise_sigma_trans_mm: [0.1, 0.1, 0.1]     # 毫米，pose_graph.py 第 11 行
+  sift:                        # 关键帧 SIFT 特征（keyframe.py 第 216 行）
+    contrast_threshold: 0.02
+    n_octave_layers: 3
+  mesh:                        # 拼网格（utils.py 第 87 行 get_backproj_weights_and_pointcloud 默认值）
+    backproj_dist_threshold_m: 0.003   # 邻居高度相差超过 3 mm 不参与平均。注意单位是米，和原版一致
+
+capture:
+  warmup_frames: 50              # 打开相机后先丢掉的帧数（自动曝光要稳定）
+  no_contact_seconds: 2.0        # 开头保持不接触的秒数，开头这些帧用来估计背景
+  width: 320                     # 处理用的图像大小，和 GelSLAM 一致
+  height: 240
+  default_native: [3280, 2464]   # GelSLAM config.yaml 的 raw_imgw/raw_imgh
+  candidate_native_sizes: [[3280, 2464], [1640, 1232], [1920, 1080], [1280, 960], [640, 480]]
+  mm_per_px: 0.0634              # GelSLAM config.yaml 的 ppmm（每像素多少毫米，裁剪缩放到 320×240 后）
+  calibration: "reference/gelslam_dataset/gelsight_calibrations/gelsight1/model/nnmodel.pth"
+  drift_warn_gray: 2.0           # check_camera drift：通道平均值变化超过多少灰度就警告
+
+tracking_eval:                 # 跟踪精度评测（任务卡 10）。只在读 GelSLAM 跟踪数据集时用到
+  calibration: "reference/gelslam_dataset/gelsight_calibrations/gelsight3/model/nnmodel.pth"   # 跟踪数据集没有 config.yaml；主控核对作者用的是 gelsight3

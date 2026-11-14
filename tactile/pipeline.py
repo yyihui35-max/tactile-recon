@@ -8,6 +8,7 @@ import logging
 import os
 import time
 
+import cv2
 import yaml
 
 from tactile.io import project as proj_io
@@ -65,12 +66,18 @@ def run(input_dir, project_dir, config):
     logger.info("项目文件夹 %s，日志 %s", project_dir, log_path)
     t_start = time.time()
 
-    scan = read_scan(input_dir)
+    scan = read_scan(input_dir, (config.get("tracking_eval") or {}).get("calibration"))
     proj_io.write_config_used(project_dir, config)
     proj_io.write_project_yaml(project_dir, scan.input_dir, scan.mm_per_px, scan.width, scan.height)
 
     # 局部形貌 + 配准，逐帧进行
-    estimator = LocalShapeEstimator(scan.calibration_path, scan.mm_per_px, config["sensor"], scan.background_frames)
+    background_image = None
+    if scan.background_path is not None:
+        background_image = cv2.imread(scan.background_path)
+        if background_image is None:
+            raise IOError(f"读不了背景图 {scan.background_path}")
+    estimator = LocalShapeEstimator(scan.calibration_path, scan.mm_per_px, config["sensor"], scan.background_frames,
+                                    background_image=background_image)
     session = RegistrationSession(scan.mm_per_px, config["registration"])
     t_sensor = 0.0
     t_reg = 0.0
@@ -105,6 +112,11 @@ def run(input_dir, project_dir, config):
     proj_io.write_poses_csv(os.path.join(reg_dir, "poses.csv"), result["poses"])
     proj_io.write_edges_csv(os.path.join(reg_dir, "edges.csv"), result["edges"])
     proj_io.write_mesh_ply(os.path.join(reg_dir, "baseline_mesh.ply"), result["vertices_mm"], result["faces"])
+    # 跟踪评测用（接口约定 v0.5）：位姿图起点系，不做世界系变换
+    proj_io.write_poses_csv(os.path.join(reg_dir, "poses_odometry.csv"), result["poses_odometry"])
+    proj_io.write_frame_poses_csv(os.path.join(reg_dir, "frame_poses.csv"), result["frame_poses"], n_frames)
+    proj_io.write_frame_poses_csv(os.path.join(reg_dir, "frame_poses_odometry.csv"),
+                                  result["frame_poses_odometry"], n_frames)
 
     summary = {
         "n_frames": n_frames,

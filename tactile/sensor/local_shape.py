@@ -19,14 +19,16 @@ class LocalShapeEstimator:
 
     用法：每来一帧调用 process(image)。前 background_frames 帧用来估计背景，返回 None；
     之后每帧返回一个 normalflow 的 Frame 对象（属性 G、H、C、N、L、is_contacted）。
+    如果给了 background_image，就直接用它当背景，第 0 帧起每帧都返回 Frame。
     """
 
-    def __init__(self, calibration_path, mm_per_px, sensor_config, background_frames=None):
+    def __init__(self, calibration_path, mm_per_px, sensor_config, background_frames=None, background_image=None):
         """
         :param calibration_path: 标定模型 nnmodel.pth 路径。
         :param mm_per_px: 每像素多少毫米。
         :param sensor_config: 配置文件里 sensor: 一节（字典）。
         :param background_frames: 背景帧数；None 时用 sensor_config["background_frames"]。
+        :param background_image: (h, w, 3) BGR 背景图；给了就不再用开头的帧估计背景。
         """
         self.mm_per_px = mm_per_px
         self.cfg = sensor_config
@@ -36,6 +38,10 @@ class LocalShapeEstimator:
         self.recon = Reconstructor(calibration_path, contact_mode=sensor_config["contact_mode"])
         self.bg_images = []
         self.bg_image = None
+        if background_image is not None:
+            self.bg_image = background_image
+            self.recon.load_bg(self.bg_image)
+            logger.info("背景已载入（外部背景图，%dx%d）", background_image.shape[1], background_image.shape[0])
 
     @property
     def background_ready(self):

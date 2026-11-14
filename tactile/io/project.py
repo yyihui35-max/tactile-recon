@@ -19,6 +19,7 @@ logger = logging.getLogger("tactile.io")
 POSE_HEADER = ["kid", "group", "kept"] + [f"t{r}{c}" for r in range(3) for c in range(4)]
 EDGE_HEADER = ["kid_a", "kid_b", "type", "accepted"]
 KEYFRAME_HEADER = ["kid", "fid", "trial", "n_contact"]
+FRAME_POSE_HEADER = ["fid", "kid_ref", "group", "kept", "valid"] + [f"t{r}{c}" for r in range(3) for c in range(4)]
 
 
 # ---------- 项目文件夹 ----------
@@ -161,6 +162,38 @@ def read_poses_csv(path):
             poses.append({"kid": int(row["kid"]), "group": int(row["group"]),
                           "kept": int(row["kept"]), "T": T})
     return poses
+
+
+def write_frame_poses_csv(path, rows, n_frames):
+    """写逐帧位姿 frame_poses.csv / frame_poses_odometry.csv（接口约定 4.3，v0.5）。
+
+    :param rows: 字典列表，键为 fid、kid_ref、group、kept、valid、T（4×4，平移 mm）。只含跟踪成功的帧。
+    :param n_frames: 视频总帧数。rows 里没有的帧补一行 valid=0（kid_ref、group 填 -1，kept 填 0，位姿填单位阵）。
+    """
+    by_fid = {int(r["fid"]): r for r in rows}
+    with open(path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(FRAME_POSE_HEADER)
+        for fid in range(n_frames):
+            r = by_fid.get(fid)
+            if r is None:
+                writer.writerow([fid, -1, -1, 0, 0] + [f"{v:.17g}" for v in np.eye(4)[:3, :].flatten()])
+                continue
+            T = np.asarray(r["T"], dtype=np.float64).copy()
+            T[:3, :3] = orthonormalize_rotation(T[:3, :3])
+            writer.writerow([fid, int(r["kid_ref"]), int(r["group"]), int(r["kept"]), int(r["valid"])]
+                            + [f"{v:.17g}" for v in T[:3, :].flatten()])
+
+
+def read_frame_poses_csv(path):
+    """读 frame_poses.csv / frame_poses_odometry.csv，返回字典列表，键为 fid、kid_ref、group、kept、valid、T。"""
+    rows = []
+    with open(path, "r", newline="") as f:
+        for row in csv.DictReader(f):
+            T = np.eye(4)
+            T[:3, :] = np.array([float(row[f"t{r}{c}"]) for r in range(3) for c in range(4)]).reshape(3, 4)
+            rows.append({k: int(row[k]) for k in ["fid", "kid_ref", "group", "kept", "valid"]} | {"T": T})
+    return rows
 
 
 def write_edges_csv(path, edges):

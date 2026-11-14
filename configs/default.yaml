@@ -37,3 +37,6 @@ capture:
   mm_per_px: 0.0634              # GelSLAM config.yaml 的 ppmm（每像素多少毫米，裁剪缩放到 320×240 后）
   calibration: "reference/gelslam_dataset/gelsight_calibrations/gelsight1/model/nnmodel.pth"
   drift_warn_gray: 2.0           # check_camera drift：通道平均值变化超过多少灰度就警告
+
+tracking_eval:                 # 跟踪精度评测（任务卡 10）。只在读 GelSLAM 跟踪数据集时用到
+  calibration: "reference/gelslam_dataset/gelsight_calibrations/gelsight3/model/nnmodel.pth"   # 跟踪数据集没有 config.yaml；主控核对作者用的是 gelsight3
