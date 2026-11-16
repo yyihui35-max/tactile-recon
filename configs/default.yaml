@@ -35,7 +35,7 @@ capture:
   default_native: [3280, 2464]   # GelSLAM config.yaml 的 raw_imgw/raw_imgh
   candidate_native_sizes: [[3280, 2464], [1640, 1232], [1920, 1080], [1280, 960], [640, 480]]
   mm_per_px: 0.0634              # GelSLAM config.yaml 的 ppmm（每像素多少毫米，裁剪缩放到 320×240 后）
-  calibration: "calibration/gelsight_mini_r0b_20261115/model/nnmodel.pth"  # 2026-11-15 钢球标定（任务卡 12）
+  calibration: "calibration/gelsight_mini_r0b_20261116_v2/model/nnmodel.pth"  # 2026-11-15 钢球标定（任务卡 12）
   drift_warn_gray: 2.0           # check_camera drift：通道平均值变化超过多少灰度就警告
 
 tracking_eval:                 # 跟踪精度评测（任务卡 10）。只在读 GelSLAM 跟踪数据集时用到
