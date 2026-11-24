@@ -238,6 +238,82 @@ if (stage && !stage.dataset.fitReady) {
 """
 
 
+# 保持同一个 Model3D 和相机，仅切换预览容器的显示尺寸。
+MESH_FULLSCREEN_HTML = """
+<button type="button" class="mesh-fullscreen-toggle" aria-label="全屏显示三维模型"
+        aria-pressed="false" title="全屏显示三维模型">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path class="fullscreen-enter" d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>
+    <path class="fullscreen-exit" d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/>
+  </svg>
+  <span>全屏</span>
+</button>
+"""
+
+MESH_FULLSCREEN_JS = """
+const stage = document.getElementById('recon-stage');
+const button = element.querySelector('.mesh-fullscreen-toggle');
+if (stage && button) {
+  stage.fullscreenCleanup?.();
+  const events = new AbortController();
+  const options = {signal: events.signal};
+  const isExpanded = () => document.fullscreenElement === stage || stage.classList.contains('recon-expanded');
+  const sync = () => {
+    const expanded = isExpanded();
+    button.setAttribute('aria-pressed', String(expanded));
+    button.setAttribute('aria-label', expanded ? '退出三维模型全屏' : '全屏显示三维模型');
+    button.title = expanded ? '退出全屏（Esc）' : '全屏显示三维模型';
+    button.querySelector('span').textContent = expanded ? '退出全屏' : '全屏';
+  };
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      if (document.fullscreenElement === stage) {
+        await document.exitFullscreen();
+      } else if (stage.classList.contains('recon-expanded')) {
+        stage.classList.remove('recon-expanded');
+      } else {
+        try {
+          await stage.requestFullscreen();
+        } catch {
+          // 嵌入式浏览器禁用原生全屏时，使用页面内全屏。
+          stage.classList.add('recon-expanded');
+        }
+      }
+    } finally {
+      button.disabled = false;
+      sync();
+    }
+  }, options);
+  document.addEventListener('fullscreenchange', sync, options);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (document.fullscreenElement === stage) {
+      document.exitFullscreen().catch(sync);
+    } else if (stage.classList.contains('recon-expanded')) {
+      stage.classList.remove('recon-expanded');
+      sync();
+      button.focus({preventScroll: true});
+    }
+  }, options);
+  // Babylon 监听窗口 resize；容器尺寸变化时通知它，保留相机状态。
+  let frame;
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  });
+  observer.observe(stage);
+  stage.fullscreenCleanup = () => {
+    events.abort();
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+  };
+  sync();
+}
+"""
+
+
 def preview_image(image, state):
     """比例尺只画在展示副本，推理与存盘图像保持原样。"""
     if image is None:
@@ -569,6 +645,7 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
                                     mesh_viewer = gr.Model3D(label="3D 网格", show_label=False, container=False, interactive=False,
                                                             height=400, clear_color=(.122, .118, .114, 1), elem_id="mesh-viewer")
                                     mesh_placeholder = html_component(recon.empty_view(), elem_id="recon-placeholder")
+                                    html_component(MESH_FULLSCREEN_HTML, js_on_load=MESH_FULLSCREEN_JS, elem_id="mesh-fullscreen-control")
                                 html_component('<div class="recon-view-help"><span>拖拽旋转 · 滚轮缩放 · 右键平移</span><span>PLY 网格</span></div>')
                                 recon_stats = html_component(recon.generate_stats_html(), elem_id="recon-stats-panel")
                 pages["three_d"] = three_d_page
