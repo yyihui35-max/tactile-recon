@@ -71,7 +71,7 @@ def read_raw_scan(input_dir):
         meta = yaml.safe_load(f)
     return ScanInfo(
         input_dir=input_dir,
-        video_path=os.path.join(input_dir, "video.avi"),
+        video_path=os.path.join(input_dir, "video.avi" if os.path.isfile(os.path.join(input_dir, "video.avi")) else "gelsight.avi"),
         calibration_path=os.path.normpath(resolve_in_data_root(meta["calibration"])),
         mm_per_px=float(meta["mm_per_px"]),
         width=int(meta["width"]),

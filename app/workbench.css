@@ -382,3 +382,86 @@ button:focus-visible, a:focus-visible, .headline:focus-visible { outline: 2px so
 #recon-stats-panel { height: 100%; min-height: 0; }
 
 #project-list input:checked { background-color: var(--accent) !important; border-color: var(--accent) !important; }
+
+/* 原始扫描与离线任务 */
+#recon-sidebar { padding: 0; }
+#recon-tabs { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
+#recon-tabs > .tab-wrapper { flex: none; border-bottom: 1px solid var(--line); padding: 6px 10px 0; }
+#recon-tabs [role=tab] { color: var(--muted); font-size: 12px; padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; }
+#recon-tabs [role=tab][aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
+#raw-tab, #projects-tab { flex: 1; min-height: 0; padding: 14px 12px 10px; overflow: hidden; }
+#raw-tab > div, #projects-tab > div { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 10px; }
+.raw-heading { flex: none; align-items: center; flex-wrap: nowrap; }
+.raw-heading h2 { font-size: 14px; margin: 0; }
+.raw-heading button { font-size: 12px; min-height: 30px; background: var(--card); border: 1px solid var(--line); }
+#raw-scan-list { flex: 1 !important; overflow-y: auto; min-height: 0; padding: 2px; }
+#raw-scan-list .wrap { display: flex; flex-direction: column; gap: 8px; }
+#raw-scan-list label { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 11px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+#raw-scan-list label:hover { background: var(--paper); }
+#raw-scan-list label:has(input:checked) { background: #FBF0EB; border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+#raw-scan-list input { accent-color: var(--accent); margin-top: 4px; flex: none; }
+#raw-scan-list label span { white-space: pre-line; overflow-wrap: anywhere; font-size: 11px; line-height: 1.85; color: var(--muted); }
+#raw-scan-list label span::first-line { font-size: 12px; font-weight: 600; color: var(--ink); }
+#recon-workspace { height: 100%; min-height: 0; gap: 12px; flex-wrap: nowrap !important; overflow-y: auto; overflow-x: hidden; align-items: stretch; }
+#recon-detail { height: auto; flex: 1 1 0 !important; min-height: 430px; }
+#rebuild-control { flex: none !important; min-width: 0 !important; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); gap: 14px; }
+.recon-eyebrow { font: 11px var(--sans); color: var(--muted); letter-spacing: .06em; }
+.scan-info h3 { margin: 8px 0; font: 600 21px var(--serif); overflow-wrap: anywhere; }
+.scan-info p { color: var(--muted); font-size: 12px; line-height: 1.8; }
+.scan-info p span { margin-left: 14px; }
+#rebuild-options { flex-wrap: wrap; gap: 12px; }
+#rebuild-options label > span { font-size: 11px; color: var(--muted); }
+#rebuild-options textarea, #rebuild-options .container > .wrap { background: var(--paper); border: 1px solid var(--line); border-radius: 7px; }
+#rebuild-options input { font-size: 12px; }
+#rebuild-actions, #rebuild-task-actions { flex-wrap: wrap; gap: 8px; }
+#rebuild-actions button, #rebuild-task-actions button, #rebuild-log-download { border: 1px solid var(--line2); background: var(--card); font-size: 12px; min-height: 32px; }
+#rebuild-start { background: var(--accent) !important; color: white; border-color: var(--accent) !important; }
+#rebuild-start:disabled { opacity: .6; }
+#rebuild-notice { color: #A44532; font-size: 12px; }
+#rebuild-notice:empty { display: none; }
+#rebuild-progress-area { flex: none !important; min-width: 0 !important; gap: 10px; padding: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.rebuild-progress { padding: 20px 20px 0; }
+.rebuild-progress-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.rebuild-progress-heading h3 { font: 600 19px var(--serif); margin: 7px 0 12px; }
+.rebuild-progress-heading strong { font: 500 35px var(--serif); color: var(--accent); }
+.rebuild-progress-heading small { font: 13px var(--sans); margin-left: 3px; }
+.rebuild-progress progress { appearance: none; height: 5px; width: 100%; border: 0; border-radius: 6px; overflow: hidden; background: var(--nav); accent-color: var(--accent); }
+.rebuild-progress progress::-webkit-progress-bar { background: var(--nav); border-radius: 6px; }
+.rebuild-progress progress::-webkit-progress-value { background: var(--accent); border-radius: 6px; transition: width .35s; }
+.rebuild-progress .overall-meter { height: 7px; }
+.rebuild-eta { color: var(--ink3); font-size: 11px; margin: 7px 0 16px; }
+.rebuild-stages { margin-top: 16px; display: grid; gap: 14px; }
+.rebuild-stage { display: grid; grid-template-columns: minmax(150px,1.5fr) minmax(60px,1fr) 38px 48px 48px; gap: 10px; align-items: center; font-size: 11px; color: var(--muted); }
+.rebuild-stage > span:first-child { color: var(--ink); }
+.rebuild-stage b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.rebuild-stage > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.rebuild-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); margin-top: 18px; border-top: 1px solid var(--line); padding: 12px 0 0; }
+.rebuild-result { color: #4F6138; font-size: 12px; line-height: 1.9; margin-top: 4px; overflow-wrap: anywhere; }
+.rebuild-error { color: #A44532 !important; font-size: 12px; line-height: 1.7; margin-top: 10px; overflow-wrap: anywhere; }
+.rebuild-progress.completed .rebuild-progress-heading strong { color: #4F6138; }
+.rebuild-progress.completed .rebuild-stages, .rebuild-progress.completed .overall-meter, .rebuild-progress.completed .rebuild-footer { display: none; }
+#rebuild-task-actions { padding: 0 20px; }
+#rebuild-logs-accordion { margin: 0 20px; width: auto; border: 1px solid var(--line); border-radius: 8px; }
+#rebuild-logs-accordion > button { font-size: 11px; }
+#rebuild-logs textarea { background: #252421; color: #D9D5CA; font: 11px/1.7 ui-monospace, monospace; resize: vertical; }
+#rebuild-log-download { width: 130px; flex: none; }
+.recon-badge.failed { color: #A44532; background: #F8E8E2; }
+.recon-badge.cancelled { color: var(--muted); background: var(--nav); }
+@media(max-width:1100px) {
+  #rebuild-control { padding: 16px; }
+  .rebuild-progress { padding: 16px 16px 0; }
+  .rebuild-stage { grid-template-columns: minmax(115px,1.4fr) minmax(45px,1fr) 30px 40px; gap: 6px; font-size: 10px; }
+  .rebuild-stage > span:last-child { display: none; }
+}
+@media(max-width:760px) {
+  #recon-workspace { height: auto; overflow: visible; flex: none; }
+  #recon-detail { height: 650px; flex: none !important; min-height: 600px; }
+}
+#raw-scan-list input:checked { background: var(--accent) !important; border-color: var(--accent) !important; }
+#rebuild-options > .form { border: 0; padding: 0; background: transparent; }
+#rebuild-control:has(#rebuild-start:disabled) { padding: 14px 20px; gap: 8px; }
+#rebuild-control:has(#rebuild-start:disabled) #rebuild-options,
+#rebuild-control:has(#rebuild-start:disabled) #rebuild-actions button:not(#rebuild-start) { display: none; }
+#rebuild-control:has(#rebuild-start:disabled) .scan-info h3 { font-size: 18px; margin: 4px 0; }
+/* 保持 Model3D 挂载，以便完成事件在同一次更新中传入模型文件。 */
+#recon-detail.recon-hidden { display: none !important; }

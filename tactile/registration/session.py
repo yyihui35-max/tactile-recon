@@ -85,7 +85,7 @@ class RegistrationSession:
                     np.unique(pgi.parent_groups).size, np.max(pgi.parent_group_sizes),
                     np.sum(pgi.parent_group_sizes))
 
-    def finalize(self):
+    def finalize(self, progress_callback=None):
         """扫描结束后拼网格、整理位姿。对应 gelslam_offline.py 第 237-276 行。
 
         :return: 字典
@@ -105,10 +105,15 @@ class RegistrationSession:
         coverage_graph = CoverageGraph(self.overlap_threshold)
         coverage_graph.add_new_coverage_nodes(0, n)
         coverage_graph.update_wrt_new_keyframes(active_kidxs, kdb, sols, pgi)
+        if progress_callback:
+            progress_callback("registration", 1.0, "配准与覆盖图已完成")
+            progress_callback("meshing", 0.0, "开始网格融合")
         # 拼网格（米，起点系）。顶点和面的顺序与 open3d 的 mesh += 一样
         dist_threshold = self.cfg["mesh"]["backproj_dist_threshold_m"]
         all_v, all_f, offset, n_used = [], [], 0, 0
-        for kidx in active_kidxs:
+        for index, kidx in enumerate(active_kidxs):
+            if progress_callback:
+                progress_callback("meshing", index / len(active_kidxs) * .85, "融合关键帧 {}/{}".format(index + 1, len(active_kidxs)))
             if not coverage_graph[kidx].is_active:
                 continue
             pc = compute_adjusted_pointcloud(kidx, coverage_graph[kidx].neighbor_kidxs, kdb, sols, dist_threshold)

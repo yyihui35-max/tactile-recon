@@ -335,10 +335,135 @@ def refresh_reconstruction(selected, query, status):
     return (gr.update(choices=choices, value=selected), count, hint, *reconstruction_selection(selected))
 
 
+def refresh_raw(selected):
+    choices, selected, hint = recon.raw_listing(selected)
+    return {raw_list: gr.update(choices=choices, value=selected), raw_selected: selected, raw_hint: hint}
+
+
+def select_raw(name, task_state):
+    active = engine.reconstruction_tasks.active_task()
+    if active and active["input_dir"] != str(Path(data_root()) / "raw" / str(name)):
+        gr.Warning("请等待当前任务完成，或先停止任务")
+        return refresh_raw(Path(active["input_dir"]).name)
+    scan = next((scan for scan in recon.list_raw_scans() if scan["name"] == name), None)
+    result = {raw_selected: name, scan_info: recon.scan_info_html(name),
+              rebuild_control: gr.update(visible=bool(scan)),
+              rebuild_name: recon.suggested_project_name(name), rebuild_notice: "",
+              rebuild_start: gr.update(interactive=bool(scan and not scan["error"] and not active)),
+              recon_detail: gr.update(elem_classes=["recon-hidden"] if scan else [])}
+    if active:
+        result.update(task_updates(active, task_state))
+    else:
+        result.update({rebuild_progress_area: gr.update(visible=False), rebuild_state: {},
+                       rebuild_logs_accordion: gr.update(open=True)})
+    return result
+
+
+def select_project_with_raw(name):
+    result = dict(zip(recon_selection_outputs, reconstruction_selection(name)))
+    project = next((p for p in recon.list_projects() if p["name"] == name), None)
+    raw_name = Path(project["raw"]).name if project and project.get("raw") else name
+    result.update(refresh_raw(raw_name))
+    result.update({scan_info: recon.scan_info_html(raw_name), rebuild_name: recon.suggested_project_name(raw_name),
+                   rebuild_control: gr.update(visible=False), recon_detail: gr.update(elem_classes=[])})
+    return result
+
+
+def task_updates(task, state):
+    active = task["status"] in {"pending", "running", "cancelling"}
+    terminal = task["status"] in {"completed", "failed", "cancelled"}
+    result = {rebuild_state: {"task_id": task["task_id"], "handled": terminal},
+              rebuild_progress: recon.progress_html(task), rebuild_progress_area: gr.update(visible=True),
+              rebuild_logs: "\n".join(task["logs"]), rebuild_timer: gr.update(active=active),
+              rebuild_start: gr.update(interactive=not active, value="正在重建…" if active else "开始重建"),
+              rebuild_stop: gr.update(visible=active, interactive=task["status"] != "cancelling"),
+              rebuild_retry: gr.update(visible=task["status"] in {"failed", "cancelled"}),
+              rebuild_clear: gr.update(visible=not active),
+              rebuild_name: gr.update(interactive=not active), rebuild_config: gr.update(interactive=not active),
+              raw_list: gr.update(interactive=not active),
+              rebuild_log_download: gr.update(value=task["log_path"] if Path(task["log_path"]).is_file() else None),
+              rebuild_notice: ""}
+    if terminal and not (state or {}).get("handled"):
+        result.update(refresh_raw(Path(task["input_dir"]).name))
+        result[raw_list]["interactive"] = True
+        if task["status"] == "completed":
+            result.update(dict(zip(recon_list_outputs, refresh_reconstruction(task["project_name"], "", "全部项目"))))
+            result.update({recon_search: "", recon_filter: "全部项目", rebuild_control: gr.update(visible=False),
+                           recon_detail: gr.update(elem_classes=[]), rebuild_logs_accordion: gr.update(open=False),
+                           raw_tabs: gr.update(selected="projects")})
+            gr.Info("重建完成，已自动加载三维网格")
+        else:
+            result[rebuild_control] = gr.update(visible=True)
+            result[rebuild_name] = gr.update(value=recon.suggested_project_name(task["project_name"]), interactive=True)
+            result[rebuild_notice] = "重试将使用新的项目名称，上一任务的日志和部分结果保留。"
+    return result
+
+
+def start_rebuild(name, config, raw_name, state):
+    try:
+        if (state or {}).get("task_id"):
+            old = engine.reconstruction_progress(state["task_id"])
+            if old["status"] in {"pending", "running", "cancelling"}:
+                return task_updates(old, state)
+        task = engine.start_reconstruction(str(Path(data_root()) / "raw" / str(raw_name)), name, config)
+        result = task_updates(task, {})
+        listing = refresh_raw(raw_name)
+        listing[raw_list]["interactive"] = False
+        result.update(listing)
+        result.update({rebuild_control: gr.update(visible=True), recon_detail: gr.update(elem_classes=["recon-hidden"]),
+                       rebuild_logs_accordion: gr.update(open=True)})
+        return result
+    except (ValueError, OSError, KeyError) as error:
+        return {rebuild_notice: f"启动失败：{error}"}
+
+
+def poll_rebuild(state):
+    if not (state or {}).get("task_id") or state.get("handled"):
+        return {}
+    try:
+        return task_updates(engine.reconstruction_progress(state["task_id"]), state)
+    except KeyError:
+        return {rebuild_timer: gr.update(active=False), rebuild_notice: "任务已不存在，请重新选择原始数据", rebuild_state: {}}
+
+
+def stop_rebuild(state):
+    if not (state or {}).get("task_id"):
+        return {}
+    return task_updates(engine.stop_reconstruction(state["task_id"]), state)
+
+
+def clear_rebuild(state):
+    if (state or {}).get("task_id") and engine.reconstruction_progress(state["task_id"])["status"] in {"pending", "running", "cancelling"}:
+        return {}
+    return {rebuild_state: {}, rebuild_progress_area: gr.update(visible=False), rebuild_timer: gr.update(active=False),
+            rebuild_control: gr.update(visible=False), recon_detail: gr.update(elem_classes=[]), rebuild_notice: ""}
+
+
+def load_rebuild(selected):
+    result = refresh_raw(selected)
+    active = engine.reconstruction_tasks.active_task()
+    if active:
+        raw_name = Path(active["input_dir"]).name
+        result.update(refresh_raw(raw_name))
+        result.update({scan_info: recon.scan_info_html(raw_name), rebuild_name: active["project_name"],
+                       rebuild_config: Path(active["config"]).name, rebuild_control: gr.update(visible=True),
+                       recon_detail: gr.update(elem_classes=["recon-hidden"])})
+        updates = task_updates(active, {})
+        listing = result[raw_list] | updates[raw_list]
+        result.update(updates)
+        result[raw_list] = listing
+        result[rebuild_name] = gr.update(value=active["project_name"], interactive=False)
+        result[rebuild_config] = gr.update(value=Path(active["config"]).name, interactive=False)
+    return result
+
+
 initial = engine.snapshot()
 with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_width=True) as demo:
     notice_state = gr.State("")
     recon_selected = gr.State(None)
+    raw_selected = gr.State(None)
+    rebuild_state = gr.State({})
+    rebuild_timer = gr.Timer(.5, active=False)
     with gr.Column(elem_id="app-shell"):
         top = html_component(topbar(initial), elem_id="topbar")
         with gr.Row(elem_id="workspace"):
@@ -398,27 +523,54 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
                             curve = html_component("", elem_id="curve")
                 pages = {"capture": capture_page}
                 with gr.Column(visible=False, elem_id="three-d-page") as three_d_page:
-                    html_component('<div class="recon-page-heading"><h1>三维重建</h1><p>浏览触觉扫描的离线重建结果</p></div>')
+                    html_component('<div class="recon-page-heading"><h1>三维重建</h1><p>选择原始扫描，重建并探索触觉表面</p></div>')
                     with gr.Row(elem_id="recon-layout"):
                         with gr.Column(scale=3, min_width=230, elem_id="recon-sidebar"):
-                            with gr.Row(elem_id="recon-list-heading"):
-                                html_component('<h2>项目列表</h2>')
-                                recon_refresh = gr.Button("刷新列表", size="sm", min_width=72, scale=0)
-                            recon_count = html_component(elem_id="recon-count")
-                            recon_search = gr.Textbox(placeholder="搜索项目名称…", show_label=False, container=False, elem_id="recon-search")
-                            recon_filter = gr.Dropdown(choices=["全部项目", "已完成", "进行中", "原始数据"], value="全部项目", show_label=False, container=False, elem_id="recon-filter", filterable=False)
-                            project_list = gr.Radio(choices=[], value=None, show_label=False, container=False, elem_id="project-list")
-                            recon_list_hint = html_component(elem_id="recon-list-hint")
-                        with gr.Column(scale=7, min_width=0, elem_id="recon-detail"):
-                            with gr.Row(elem_id="recon-view-heading"):
-                                recon_title = html_component(recon.project_header())
-                                mesh_download = gr.DownloadButton("下载 PLY", visible=False, size="sm", min_width=88, scale=0)
-                            with gr.Column(elem_id="recon-stage", min_width=0):
-                                mesh_viewer = gr.Model3D(label="3D 网格", show_label=False, container=False, interactive=False,
-                                                        height=400, clear_color=(.122, .118, .114, 1), elem_id="mesh-viewer")
-                                mesh_placeholder = html_component(recon.empty_view(), elem_id="recon-placeholder")
-                            html_component('<div class="recon-view-help"><span>拖拽旋转 · 滚轮缩放 · 右键平移</span><span>PLY 网格</span></div>')
-                            recon_stats = html_component(recon.generate_stats_html(), elem_id="recon-stats-panel")
+                            with gr.Tabs(selected="raw", elem_id="recon-tabs") as raw_tabs:
+                                with gr.Tab("原始数据", id="raw", elem_id="raw-tab"):
+                                    with gr.Row(elem_classes="raw-heading"):
+                                        html_component('<h2>扫描数据</h2>')
+                                        raw_refresh = gr.Button("刷新数据", size="sm", min_width=72, scale=0)
+                                    raw_hint = html_component()
+                                    raw_list = gr.Radio(choices=[], value=None, show_label=False, container=False, elem_id="raw-scan-list")
+                                with gr.Tab("项目列表", id="projects", elem_id="projects-tab"):
+                                    with gr.Row(elem_id="recon-list-heading"):
+                                        html_component('<h2>项目列表</h2>')
+                                        recon_refresh = gr.Button("刷新列表", size="sm", min_width=72, scale=0)
+                                    recon_count = html_component(elem_id="recon-count")
+                                    recon_search = gr.Textbox(placeholder="搜索项目名称…", show_label=False, container=False, elem_id="recon-search")
+                                    recon_filter = gr.Dropdown(choices=["全部项目", "已完成", "进行中", "原始数据", "失败", "已停止"], value="全部项目", show_label=False, container=False, elem_id="recon-filter", filterable=False)
+                                    project_list = gr.Radio(choices=[], value=None, show_label=False, container=False, elem_id="project-list")
+                                    recon_list_hint = html_component(elem_id="recon-list-hint")
+                        with gr.Column(scale=7, min_width=0, elem_id="recon-workspace"):
+                            with gr.Column(visible=False, elem_id="rebuild-control") as rebuild_control:
+                                scan_info = html_component()
+                                with gr.Row(elem_id="rebuild-options"):
+                                    rebuild_name = gr.Textbox(label="项目名称", placeholder="字母、数字或下划线", scale=3, min_width=160, elem_id="rebuild-name")
+                                    rebuild_config = gr.Dropdown(choices=recon.config_choices(), value="default.yaml", label="重建配置", filterable=False, scale=2, min_width=140, elem_id="rebuild-config")
+                                with gr.Row(elem_id="rebuild-actions"):
+                                    rebuild_start = gr.Button("开始重建", variant="primary", scale=0, min_width=130, elem_id="rebuild-start")
+                                    rebuild_suggest = gr.Button("生成可用名称", size="sm", scale=0, min_width=110)
+                                rebuild_notice = gr.Markdown("", elem_id="rebuild-notice")
+                            with gr.Column(visible=False, elem_id="rebuild-progress-area") as rebuild_progress_area:
+                                rebuild_progress = html_component(elem_id="rebuild-progress")
+                                with gr.Row(elem_id="rebuild-task-actions"):
+                                    rebuild_stop = gr.Button("停止重建", visible=False, variant="stop", size="sm", scale=0, min_width=100, elem_id="rebuild-stop")
+                                    rebuild_retry = gr.Button("重试", visible=False, size="sm", scale=0, min_width=70, elem_id="rebuild-retry")
+                                    rebuild_clear = gr.Button("取消 / 收起进度", visible=False, size="sm", scale=0, min_width=120, elem_id="rebuild-clear")
+                                with gr.Accordion("查看实时日志与完整日志", open=True, elem_id="rebuild-logs-accordion") as rebuild_logs_accordion:
+                                    rebuild_logs = gr.Textbox(label="实时日志 · 最近 200 行", interactive=False, lines=6, max_lines=6, elem_id="rebuild-logs")
+                                    rebuild_log_download = gr.DownloadButton("下载完整日志", size="sm", elem_id="rebuild-log-download")
+                            with gr.Column(min_width=0, elem_id="recon-detail") as recon_detail:
+                                with gr.Row(elem_id="recon-view-heading"):
+                                    recon_title = html_component(recon.project_header())
+                                    mesh_download = gr.DownloadButton("下载 PLY", visible=False, size="sm", min_width=88, scale=0)
+                                with gr.Column(elem_id="recon-stage", min_width=0):
+                                    mesh_viewer = gr.Model3D(label="3D 网格", show_label=False, container=False, interactive=False,
+                                                            height=400, clear_color=(.122, .118, .114, 1), elem_id="mesh-viewer")
+                                    mesh_placeholder = html_component(recon.empty_view(), elem_id="recon-placeholder")
+                                html_component('<div class="recon-view-help"><span>拖拽旋转 · 滚轮缩放 · 右键平移</span><span>PLY 网格</span></div>')
+                                recon_stats = html_component(recon.generate_stats_html(), elem_id="recon-stats-panel")
                 pages["three_d"] = three_d_page
                 for key, title, message in (
                     ("records", "记录", "还没有接入记录列表。可先在采集页完成记录并导出 ZIP。"),
@@ -461,6 +613,23 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
     go_records.click(partial(navigate, "records"), outputs=list(pages.values()) + list(nav.values()), show_progress="hidden")
 
     recon_selection_outputs = [mesh_viewer, recon_title, recon_stats, mesh_placeholder, mesh_download, recon_selected]
+    rebuild_outputs = [raw_list, raw_selected, raw_hint, raw_tabs, scan_info, rebuild_control, rebuild_name,
+                       rebuild_config, rebuild_notice, rebuild_start, rebuild_stop, rebuild_retry, rebuild_clear,
+                       rebuild_state, rebuild_progress, rebuild_progress_area, rebuild_logs, rebuild_timer,
+                       rebuild_log_download, rebuild_logs_accordion, recon_detail, recon_search, recon_filter,
+                       project_list, recon_count, recon_list_hint] + recon_selection_outputs
+    rebuild_event = dict(outputs=rebuild_outputs, show_progress="hidden", concurrency_id="reconstruction")
+    raw_refresh.click(refresh_raw, inputs=raw_selected, **rebuild_event)
+    raw_list.input(select_raw, inputs=[raw_list, rebuild_state], **rebuild_event)
+    rebuild_start.click(start_rebuild, inputs=[rebuild_name, rebuild_config, raw_selected, rebuild_state], **rebuild_event)
+    rebuild_retry.click(start_rebuild, inputs=[rebuild_name, rebuild_config, raw_selected, rebuild_state], **rebuild_event)
+    rebuild_stop.click(stop_rebuild, inputs=rebuild_state, **rebuild_event)
+    rebuild_clear.click(clear_rebuild, inputs=rebuild_state, **rebuild_event)
+    rebuild_suggest.click(recon.suggested_project_name, inputs=raw_selected, outputs=rebuild_name, show_progress="hidden")
+    rebuild_timer.tick(poll_rebuild, inputs=rebuild_state, **rebuild_event)
+    demo.load(load_rebuild, inputs=raw_selected, **rebuild_event)
+    nav["three_d"].click(load_rebuild, inputs=raw_selected, **rebuild_event)
+
     recon_list_outputs = [project_list, recon_count, recon_list_hint] + recon_selection_outputs
     # 筛选时列表的旧选中值可能已不在新 choices 中，使用 State 避免 Radio 预处理校验冲突。
     recon_inputs = [recon_selected, recon_search, recon_filter]
@@ -468,12 +637,27 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
     recon_refresh.click(refresh_reconstruction, **recon_event)
     recon_search.input(refresh_reconstruction, trigger_mode="always_last", **recon_event)
     recon_filter.input(refresh_reconstruction, **recon_event)
-    project_list.input(reconstruction_selection, inputs=project_list, outputs=recon_selection_outputs,
+    project_list.input(select_project_with_raw, inputs=project_list, outputs=rebuild_outputs,
                        show_progress="minimal", concurrency_id="reconstruction", trigger_mode="always_last")
     nav["three_d"].click(refresh_reconstruction, **recon_event)
     demo.load(refresh_reconstruction, **recon_event)
 
 
+def create_app():
+    from fastapi import FastAPI
+    from app.reconstruction_api import register_reconstruction_api
+    from contextlib import asynccontextmanager
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if engine._reconstruction_manager:
+            engine._reconstruction_manager.shutdown()
+    api = FastAPI(title="触觉离线重建 API", lifespan=lifespan)
+    register_reconstruction_api(api, engine)
+    return gr.mount_gradio_app(api, demo, path="/", css=CSS, theme=gr.themes.Base(), footer_links=[],
+                               allowed_paths=[str(Path(data_root()) / "projects")])
+
+
 if __name__ == "__main__":
-    demo.launch(server_name="127.0.0.1", inbrowser=True, css=CSS, theme=gr.themes.Base(), footer_links=[],
-                allowed_paths=[str(Path(data_root()) / "projects")])
+    import uvicorn
+    uvicorn.run(create_app(), host="127.0.0.1", port=int(os.environ.get("GRADIO_SERVER_PORT", "7860")))

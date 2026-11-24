@@ -28,6 +28,7 @@ class Engine:
     """维护单个采集/回放会话的最新画面、结果和状态。"""
 
     def __init__(self, image_interval_s=1.0):
+        self._reconstruction_manager = None
         self.image_interval_s = float(image_interval_s)
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
@@ -487,6 +488,27 @@ class Engine:
                 with self._lock:
                     self._error = str(error)
                     self._status = "推理失败：{}".format(error)
+
+    @property
+    def reconstruction_tasks(self):
+        from app.task_manager import TaskManager
+        with self._lock:
+            if self._reconstruction_manager is None:
+                self._reconstruction_manager = TaskManager()
+            return self._reconstruction_manager
+
+    def start_reconstruction(self, input_dir, project_name, config="default.yaml"):
+        with self._lock:
+            if self._recording:
+                from app.task_manager import ReconstructionError
+                raise ReconstructionError("请先停止采集记录，再启动离线重建", "busy")
+        return self.reconstruction_tasks.submit(input_dir, project_name, config)
+
+    def reconstruction_progress(self, task_id):
+        return self.reconstruction_tasks.get_progress(task_id)
+
+    def stop_reconstruction(self, task_id):
+        return self.reconstruction_tasks.cancel(task_id)
 
     def export_zip(self):
         """把当前项目的 detect/ 子目录打包，返回 zip 路径。"""
