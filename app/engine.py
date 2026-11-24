@@ -69,17 +69,33 @@ class Engine:
         self._raw_frame_index = 0
         self._latest_record_index = None
         self._first_recording_frame = None
+        self._record_duration_s = 0.0
+        self._result_frame = None
+        self._result_index = -1
+        self._inference_revision = 0
+        self._mm_per_px = None
+        self._scale_verified = False
+        self._scale_size = None
+        self._contact_index = 1
+        self._notes = ""
+        self._version = proj_io.git_short_hash()
 
-    def connect(self, source_kind, path="", sample_id="", model_name="", confidence=0.25, camera_index=0):
+    def connect(self, source_kind, path="", sample_id="", model_name="", confidence=0.25, camera_index=0,
+                contact_index=1, notes=""):
         """打开摄像头或回放来源，加载模型并预热后启动两个工作线程。"""
         self.disconnect()
         self._set_state("正在连接…", "")
+        self._mm_per_px = None
+        self._scale_verified = False
+        self._scale_size = None
         try:
             if source_kind == "实时":
                 os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
                 self._config = self._load_default_config()
                 self._capture_config = self._config["capture"]
                 self._sensor_config = self._config["sensor"]
+                self._mm_per_px = float(self._capture_config["mm_per_px"])
+                self._scale_size = (int(self._capture_config["width"]), int(self._capture_config["height"]))
                 native_size = tuple(int(value) for value in self._capture_config["default_native"])
                 source = open_camera(int(camera_index), native_size)
                 native_width = int(source.get(cv2.CAP_PROP_FRAME_WIDTH)) or native_size[0]
@@ -108,6 +124,7 @@ class Engine:
                     source = FileSource(source_path)
                 else:
                     raise FileNotFoundError("路径不存在：" + source_path)
+                self._read_scale(source_path)
                 fps = float(getattr(source, "fps", 25.0) or 25.0)
                 width = int(getattr(source, "width", 320) or 320)
                 height = int(getattr(source, "height", 240) or 240)
@@ -136,6 +153,14 @@ class Engine:
             self._source_fps = fps if fps > 0 else 25.0
             self._model = model
             self._sample_id = sample_id or None
+            self._contact_index = max(1, int(contact_index or 1))
+            self._notes = str(notes or "")
+            self._record_duration_s = 0.0
+            self._result_frame = None
+            self._result_index = -1
+            self._project_dir = None
+            self._detect_dir = None
+            self._inference_revision += 1
             self._confidence = float(confidence)
             self._latest_frame = None
             self._latest_index = -1
@@ -160,6 +185,55 @@ class Engine:
             self._inference_thread.start()
         return self.snapshot()
 
+    def _read_scale(self, source_path):
+        """仅从来源元信息读取物理尺度，不给普通图片假定毫米单位。"""
+        folder = source_path if os.path.isdir(source_path) else os.path.dirname(source_path)
+        meta_path = os.path.join(folder, "meta.yaml")
+        config_path = os.path.join(folder, "config.yaml")
+        metadata_path = meta_path if os.path.isfile(meta_path) else config_path
+        if not os.path.isfile(metadata_path):
+            return
+        with open(metadata_path, encoding="utf-8") as handle:
+            meta = yaml.safe_load(handle) or {}
+        device = meta.get("device_config", {}) if "device_config" in meta else meta
+        scale = device.get("mm_per_px", device.get("ppmm"))
+        if scale is not None and float(scale) > 0:
+            self._mm_per_px = float(scale)
+            self._scale_verified = bool(meta.get("mm_per_px_verified", False))
+            width = device.get("width", device.get("imgw"))
+            height = device.get("height", device.get("imgh"))
+            if width and height:
+                self._scale_size = (int(width), int(height))
+
+    def set_model(self, name):
+        """连接后切换模型；加载成功后原子替换，失败保留当前模型。"""
+        with self._lock:
+            if self._recording:
+                return self.snapshot()
+            if self._source is None:
+                return self.snapshot()
+            confidence = self._confidence
+        try:
+            model = create_model(name)
+            if hasattr(model, "conf"):
+                model.conf = confidence
+            model.load()
+            if not getattr(model, "needs_force", False):
+                model.predict(Sample([np.zeros((240, 320, 3), dtype=np.uint8)] * max(1, int(model.n_frames)),
+                                     None, None, -1))
+            with self._condition:
+                self._model = model
+                self._result = None
+                self._annotated = None
+                self._error = ""
+                self._inference_revision += 1
+                self._condition.notify_all()
+        except Exception as error:
+            with self._lock:
+                self._error = "切换模型失败：{}".format(error)
+            logger.exception("切换模型失败")
+        return self.snapshot()
+
     def _load_default_config(self):
         """读取仓库默认配置，避免实时采集参数散落在前端代码中。"""
         config_path = os.path.join(REPO_ROOT, "configs", "default.yaml")
@@ -171,9 +245,11 @@ class Engine:
         value = float(confidence)
         with self._lock:
             self._confidence = value
+            self._inference_revision += 1
+            self._condition.notify_all()
             if self._model is not None and hasattr(self._model, "conf"):
                 self._model.conf = value
-            if self._detect_dir and os.path.isfile(os.path.join(self._detect_dir, "run.yaml")):
+            if self._recording and self._detect_dir and os.path.isfile(os.path.join(self._detect_dir, "run.yaml")):
                 run_path = os.path.join(self._detect_dir, "run.yaml")
                 with open(run_path, "r", encoding="utf-8") as config_file:
                     run_config = yaml.safe_load(config_file) or {}
@@ -182,7 +258,7 @@ class Engine:
                     yaml.safe_dump(run_config, config_file, allow_unicode=True, sort_keys=False)
         return self.snapshot()
 
-    def start_recording(self):
+    def start_recording(self, sample_id=None, contact_index=None, notes=None):
         """开始保存检测结果；实时模式也用 ScanWriter 逐帧写入 raw/。"""
         with self._lock:
             if self._source is None:
@@ -190,6 +266,12 @@ class Engine:
                 return self.snapshot()
             if self._recording:
                 return self.snapshot()
+            if sample_id is not None:
+                self._sample_id = sample_id or None
+            if contact_index is not None:
+                self._contact_index = max(1, int(contact_index or 1))
+            if notes is not None:
+                self._notes = str(notes)
             try:
                 stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
                 source_name = os.path.basename(self._source_path.rstrip(os.sep)) or "camera"
@@ -209,6 +291,9 @@ class Engine:
                                                    int(self._capture_config["height"]), 25.0)
                     self._raw_frame_index = 0
                 config = {
+                    "sample_id": self._sample_id,
+                    "contact_index": self._contact_index,
+                    "notes": self._notes,
                     "model": self._model.name,
                     "weights": getattr(self._model, "weights", None),
                     "confidence_threshold": self._confidence,
@@ -227,6 +312,7 @@ class Engine:
                 self._recording = True
                 self._recorded = 0
                 self._started_at = time.monotonic()
+                self._record_duration_s = 0.0
                 self._status = "记录中"
                 self._error = ""
             except Exception as error:
@@ -264,6 +350,8 @@ class Engine:
         return self.snapshot()
 
     def _finish_recording(self):
+        if self._recording:
+            self._record_duration_s = time.monotonic() - self._started_at
         if self._scan_writer is not None:
             try:
                 self._scan_writer.close({"sensor": "GelSight Mini", "serial": None,
@@ -336,13 +424,20 @@ class Engine:
 
     def _inference_loop(self):
         consumed = -1
+        revision = -1
         while not self._stop_event.is_set():
             with self._condition:
-                self._condition.wait_for(lambda: self._stop_event.is_set() or self._pending_index > consumed, timeout=0.5)
+                self._condition.wait_for(lambda: self._stop_event.is_set() or self._pending_index > consumed
+                                         or self._inference_revision != revision, timeout=0.5)
                 if self._stop_event.is_set():
                     break
-                if self._pending_index <= consumed or self._latest_frame is None:
+                if self._latest_frame is None:
+                    revision = self._inference_revision
                     continue
+                if self._pending_index <= consumed and self._inference_revision == revision:
+                    continue
+                fresh_frame = self._pending_index > consumed
+                revision = self._inference_revision
                 if self._recording and self._recorded == 0 and self._first_recording_frame is not None:
                     frame, record_index, frame_index = self._first_recording_frame
                     frame = frame.copy()
@@ -369,11 +464,15 @@ class Engine:
                 elapsed_ms = (time.perf_counter() - start) * 1000.0
                 annotated = draw_result(frame, result)
                 with self._lock:
+                    if model is not self._model or revision != self._inference_revision:
+                        continue
                     self._result = result
+                    self._result_frame = frame
+                    self._result_index = frame_index
                     self._annotated = annotated
                     self._last_inference_ms = elapsed_ms
                     self._warning = ""
-                    if self._recording and self._jsonl is not None and record_index is not None:
+                    if fresh_frame and self._recording and self._jsonl is not None and record_index is not None:
                         output_index = record_index if self._source_kind == "实时" else frame_index
                         self._jsonl.write(json.dumps(result_row(output_index, (time.monotonic() - self._started_at),
                                                                 self._sample_id, model.name, elapsed_ms, result),
@@ -381,7 +480,7 @@ class Engine:
                         self._jsonl.flush()
                         self._recorded += 1
                         cv2.imwrite(os.path.join(self._detect_dir, "annotated", "f{:06d}.jpg".format(output_index)), annotated)
-                    if self._status not in ("回放结束", "采集失败"):
+                    if self._status not in ("回放结束", "采集已停止") and not self._status.startswith("采集失败"):
                         self._status = "记录中" if self._recording else "运行中"
             except Exception as error:
                 logger.exception("推理失败")
@@ -406,8 +505,24 @@ class Engine:
         """返回页面刷新所需的最新画面、检测结果和状态副本。"""
         with self._lock:
             result = self._result
+            image = self._result_frame if self._result_frame is not None else self._latest_frame
+            size = (image.shape[1], image.shape[0]) if image is not None else None
+            scale = self._mm_per_px if self._scale_size in (None, size) else None
             return {
-                "image": display_image(self._latest_frame),
+                "connected": self._source is not None,
+                "source_active": bool(self._capture_thread and self._capture_thread.is_alive()),
+                "recording": self._recording,
+                "record_duration_s": time.monotonic() - self._started_at if self._recording else self._record_duration_s,
+                "source_kind": self._source_kind,
+                "source_path": self._source_path,
+                "model_name": self._model.name if self._model else None,
+                "confidence": self._confidence,
+                "contact_index": self._contact_index,
+                "mm_per_px": scale,
+                "scale_verified": self._scale_verified,
+                "image_size": size,
+                "version": self._version,
+                "image": display_image(image),
                 "annotated": display_image(self._annotated),
                 "result": result,
                 "status": self._status,
@@ -417,7 +532,7 @@ class Engine:
                 "captured_frames": self._captured,
                 "recorded_frames": self._recorded,
                 "project_dir": self._project_dir or "—",
-                "frame_index": self._latest_index,
+                "frame_index": self._result_index if self._result_frame is not None else self._latest_index,
                 "inference_ms": self._last_inference_ms,
                 "sample_id": self._sample_id or "—",
             }
@@ -454,13 +569,21 @@ def next_scan_folder(object_name):
 
 
 def draw_result(frame, result):
-    """在图像副本上画检测框和类别置信度。"""
+    """在图像副本上画主题橙色检测框；导出图片使用相同配色。"""
     image = frame.copy()
+    height, width = image.shape[:2]
+    color = (87, 119, 217)  # #D97757，OpenCV 使用 BGR。
     for box in result.boxes:
         x1, y1, x2, y2 = (int(round(value)) for value in box.xyxy)
-        cv2.rectangle(image, (x1, y1), (x2, y2), (40, 220, 40), 2)
-        cv2.putText(image, "{} {:.2f}".format(box.label, box.confidence), (x1, max(18, y1 - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (40, 220, 40), 1, cv2.LINE_AA)
+        x1, x2 = max(0, min(x1, width - 1)), max(0, min(x2, width - 1))
+        y1, y2 = max(0, min(y1, height - 1)), max(0, min(y2, height - 1))
+        cv2.rectangle(image, (x1, y1), (x2, y2), color, 2, cv2.LINE_AA)
+        text = "{} {:.2f}".format(box.label, box.confidence)
+        (text_width, text_height), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)
+        top = max(0, y1 - text_height - baseline - 6)
+        cv2.rectangle(image, (x1, top), (min(width - 1, x1 + text_width + 6), top + text_height + baseline + 6), color, -1)
+        cv2.putText(image, text, (x1 + 3, top + text_height + 3), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.4, (255, 255, 255), 1, cv2.LINE_AA)
     return image
 
 
