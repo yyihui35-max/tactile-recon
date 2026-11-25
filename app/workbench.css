@@ -491,3 +491,69 @@ button:focus-visible, a:focus-visible, .headline:focus-visible { outline: 2px so
   background: var(--image, #1F1E1D);
 }
 #recon-stage::backdrop { background: #1F1E1D; }
+
+/* 记录页：与 v0.7 一致的记录表格和 340px 详情栏；样式只作用于本页。 */
+#records-page { flex: 1 !important; height: 100%; min-height: 0 !important; gap: 0 !important; flex-wrap: nowrap !important; overflow: hidden; }
+#records-main { flex: 1 1 0 !important; min-height: 0 !important; padding: 20px 24px !important; gap: 0 !important; overflow: hidden; }
+#records-main > .html-container { flex: none !important; }
+.records-heading h1 { margin: 0 0 4px !important; font: 600 22px/1.5 var(--serif) !important; color: var(--ink); }
+.records-heading p { margin: 0 0 16px !important; color: var(--muted); font-size: 13px !important; }
+#records-tools { flex: none !important; flex-wrap: wrap !important; align-items: center !important; gap: 8px !important; margin-bottom: 10px !important; }
+#records-search { flex: 1 1 190px !important; min-width: 130px !important; }
+#records-search textarea { height: 36px !important; min-height: 36px !important; padding: 8px 10px !important; font-size: 12px !important; background: var(--card) !important; border: 1px solid var(--line2) !important; border-radius: 7px !important; }
+#records-model-filter { flex: 0 0 170px !important; width: 170px !important; }
+#records-model-filter .wrap { min-height: 36px !important; background: var(--card) !important; border-color: var(--line2) !important; border-radius: 7px !important; font-size: 12px !important; }
+#records-refresh, #records-export-selected, #records-export-zip, #records-open-replay { min-height: 36px !important; font-size: 12px !important; padding: 7px 12px !important; border: 1px solid var(--line2) !important; background: var(--card); box-shadow: none !important; }
+#records-refresh, #records-export-selected { flex: none !important; }
+#records-open-replay { border-color: var(--accent) !important; }
+.records-count { font-size: 11px; color: var(--ink3); margin: 0 0 10px; }
+#records-main > #records-table { flex: 0 1 auto !important; min-height: 0 !important; overflow: auto !important; border: 1px solid var(--line) !important; border-radius: 12px !important; padding: 0 !important; background: var(--card) !important; }
+.records-table { width: 100% !important; border-collapse: collapse !important; table-layout: fixed !important; font-size: 12px !important; }
+.records-table th { position: sticky; top: 0; background: var(--paper) !important; color: var(--muted); font-weight: 500 !important; text-align: left; padding: 10px 12px !important; border-bottom: 1px solid var(--line) !important; white-space: nowrap; }
+.records-table th:nth-child(1) { width: 16%; }
+.records-table th:nth-child(2) { width: 19%; }
+.records-table th:nth-child(3) { width: 17%; }
+.records-table th:nth-child(4) { width: 26%; }
+.records-table th:nth-child(5), .records-table th:nth-child(6) { width: 11%; }
+.records-table td { padding: 12px !important; border-bottom: 1px solid var(--line) !important; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.records-table tr:last-child td { border-bottom: 0 !important; }
+.records-table th:nth-last-child(-n+2), .records-table td:nth-last-child(-n+2) { text-align: right !important; }
+.records-table td:first-child, .records-table td:nth-last-child(-n+2) { font-variant-numeric: tabular-nums; }
+.records-row { cursor: pointer; }
+.records-row:hover td { background: var(--paper) !important; }
+.records-row[aria-selected=true] td { background: var(--accent-bg) !important; }
+.records-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.records-empty { padding: 48px 20px; text-align: center; color: var(--muted); }
+.records-empty strong { font-size: 14px; font-weight: 500; }
+.records-empty p { margin-top: 8px; font-size: 12px; line-height: 1.8; }
+#records-detail-panel { flex: 0 0 340px !important; width: 340px !important; height: 100%; min-height: 0 !important; border-left: 1px solid var(--line); padding: 20px 16px !important; gap: 12px !important; overflow-y: auto !important; background: var(--paper); }
+#records-detail { flex: none !important; padding: 0 !important; }
+.records-detail-heading h2, .records-unselected h2 { margin: 0 0 4px !important; font: 600 18px/1.5 var(--serif) !important; overflow-wrap: anywhere; }
+.records-detail-heading p, .records-unselected p { color: var(--muted); font-size: 12px; line-height: 1.8; }
+.records-thumbnails { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 14px 0; }
+.records-thumbnails img, .records-thumb-empty { width: 100%; aspect-ratio: 4/3; border-radius: 5px; background: var(--nav); }
+.records-thumbnails img { display: block; object-fit: contain; }
+.records-thumb-empty { display: flex; justify-content: center; align-items: center; color: var(--ink3); font-size: 11px; }
+.records-info-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.records-info-card dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 9px 12px; font-size: 12px; }
+.records-info-card dt { color: var(--muted); }
+.records-info-card dd { text-align: right; overflow-wrap: anywhere; }
+.records-notes { margin-top: 14px; font-size: 12px; line-height: 1.8; }
+.records-notes span { color: var(--muted); }
+.records-notes p { margin-top: 4px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.records-detail-hint { color: var(--ink3); font-size: 11px; line-height: 1.8; margin-top: 12px; }
+#records-actions { flex: none !important; gap: 8px !important; flex-wrap: nowrap !important; }
+#records-notice { flex: none !important; font-size: 12px; color: #A44532; }
+#records-notice:empty { display: none; }
+@media(max-width:1100px) {
+  #records-main { padding: 20px 16px !important; }
+  .records-table th, .records-table td { padding: 10px 8px !important; }
+  #records-detail-panel { flex-basis: 320px !important; width: 320px !important; }
+}
+@media(max-width:900px) {
+  #records-page { flex-direction: column !important; overflow-y: auto !important; }
+  #records-main { flex: none !important; overflow: visible !important; }
+  #records-main > #records-table { max-height: 350px; }
+  #records-detail-panel { flex: none !important; width: 100% !important; height: auto; border-left: 0; border-top: 1px solid var(--line); overflow: visible !important; }
+  .records-thumbnails { max-width: 420px; }
+}

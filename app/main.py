@@ -18,6 +18,7 @@ import gradio as gr
 
 from app.engine import Engine
 from app import reconstruction as recon
+from app import records as records_module
 from tactile.inference.registry import create_model, list_models
 from tactile.io.paths import data_root
 
@@ -533,9 +534,83 @@ def load_rebuild(selected):
     return result
 
 
+def records_detail_updates(selected):
+    detail = records_module.get_record_detail(selected) if selected else None
+    state = engine.snapshot()
+    active = bool(detail and state.get("recording") and state.get("project_dir") == detail["path"])
+    archive = None
+    notice = ""
+    if detail and not active:
+        try:
+            archive = records_module.export_record(selected)
+        except (OSError, ValueError) as error:
+            notice = "导出准备失败：" + str(error)
+    playable = bool(detail and detail["replay_available"] and detail["model_name"] in MODEL_CHOICES)
+    if detail and detail["model_name"] not in MODEL_CHOICES:
+        notice = "该记录的模型尚未配置，可以查看画面和导出 ZIP。"
+    return {records_detail: records_module.detail_html(detail, active),
+            records_open_replay: gr.update(interactive=playable and not state.get("recording")),
+            records_export_zip: gr.update(value=archive, interactive=bool(archive)),
+            records_export_selected: gr.update(value=archive, interactive=bool(archive)),
+            records_notice: notice}
+
+
+def refresh_records(selected, query, model_filter):
+    rows = records_module.list_records()
+    models = list(dict.fromkeys(MODEL_CHOICES + [r["model_name"] for r in rows if r["model_name"]]))
+    model_filter = model_filter if model_filter in models else "全部模型"
+    filtered = records_module.search_and_filter_records(rows, query, model_filter)
+    selected = selected if any(r["project_name"] == selected for r in filtered) else None
+    result = {records_table: records_module.table_html(filtered, selected), records_selected: selected,
+              records_model_filter: gr.update(choices=["全部模型"] + models, value=model_filter),
+              records_count: f'<div class="records-count">共 {len(rows)} 条记录 · 当前显示 {len(filtered)} 条</div>'}
+    result.update(records_detail_updates(selected))
+    return result
+
+
+def select_record(selected, query, model_filter, event: gr.EventData):
+    name = event._data.get("project_name") if isinstance(event._data, dict) else None
+    visible = records_module.search_and_filter_records(records_module.list_records(), query, model_filter)
+    if any(r["project_name"] == name for r in visible):
+        selected = name
+    return refresh_records(selected, query, model_filter)
+
+
+def open_record_replay(selected, force):
+    if engine.snapshot().get("recording"):
+        return {records_notice: "请先停止当前记录，再打开回看。"}
+    detail = records_module.get_record_detail(selected)
+    if not detail or not detail["replay_available"]:
+        return {records_notice: "原始来源已不可用，请刷新列表；仍可查看保存的画面和导出记录。"}
+    if detail["model_name"] not in MODEL_CHOICES:
+        return {records_notice: "该记录的模型尚未配置，无法打开回看。"}
+    threshold = max(.1, min(.99, detail["confidence"] if detail["confidence"] is not None else .25))
+    try:
+        index = max(1, int(detail["contact_index"] or 1))
+    except (ValueError, TypeError):
+        index = 1
+    state = engine.connect("回放", detail["source_path"], detail["sample_id"], detail["model_name"],
+                           threshold, contact_index=index, notes=detail["notes"])
+    if state.get("error"):
+        return {records_notice: "打开回看失败：" + state["error"]}
+    choices = replay_choices()
+    if not any(path == detail["source_path"] for _, path in choices):
+        choices.append((Path(detail["source_path"]).name, detail["source_path"]))
+    result = values(state, force) | navigate("capture") | source_change("回放")
+    result.update({source_kind: gr.update(value="回放", interactive=True),
+                   replay: gr.update(choices=choices, value=detail["source_path"], visible=True, interactive=True),
+                   source_path: gr.update(value=detail["source_path"], visible=True, interactive=True),
+                   model: gr.update(value=detail["model_name"], interactive=True), confidence: threshold,
+                   sample: gr.update(value=detail["sample_id"], interactive=True),
+                   contact: gr.update(value=index, interactive=True), notes: gr.update(value=detail["notes"], interactive=True),
+                   hint: model_hint(detail["model_name"]), properties: gr.update(open=False), records_notice: ""})
+    return result
+
+
 initial = engine.snapshot()
 with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_width=True) as demo:
     notice_state = gr.State("")
+    records_selected = gr.State(None)
     recon_selected = gr.State(None)
     raw_selected = gr.State(None)
     rebuild_state = gr.State({})
@@ -649,8 +724,24 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
                                 html_component('<div class="recon-view-help"><span>拖拽旋转 · 滚轮缩放 · 右键平移</span><span>PLY 网格</span></div>')
                                 recon_stats = html_component(recon.generate_stats_html(), elem_id="recon-stats-panel")
                 pages["three_d"] = three_d_page
+                with gr.Row(visible=False, elem_id="records-page") as records_page:
+                    with gr.Column(min_width=0, scale=1, elem_id="records-main"):
+                        html_component('<div class="records-heading"><h1>记录</h1><p>每次“开始记录”到“停止”存成一条，可以回看、导出。</p></div>')
+                        with gr.Row(elem_id="records-tools"):
+                            records_search = gr.Textbox(placeholder="搜索对象 ID 或备注", show_label=False, container=False, min_width=130, scale=1, elem_id="records-search")
+                            records_model_filter = gr.Dropdown(choices=["全部模型"] + MODEL_CHOICES, value="全部模型", show_label=False, container=False, filterable=False, scale=0, min_width=170, elem_id="records-model-filter")
+                            records_refresh = gr.Button("刷新", size="sm", scale=0, min_width=60, elem_id="records-refresh")
+                            records_export_selected = gr.DownloadButton("导出所选", interactive=False, size="sm", scale=0, min_width=88, elem_id="records-export-selected")
+                        records_count = html_component('<div class="records-count">切换到记录页后读取历史记录</div>', elem_id="records-count")
+                        records_table = html_component(records_module.table_html([]), js_on_load=records_module.TABLE_JS, elem_id="records-table")
+                    with gr.Column(scale=0, min_width=0, elem_id="records-detail-panel"):
+                        records_detail = html_component(records_module.detail_html(), elem_id="records-detail")
+                        with gr.Row(elem_id="records-actions"):
+                            records_open_replay = gr.Button("打开回看", interactive=False, variant="primary", size="sm", min_width=110, elem_id="records-open-replay")
+                            records_export_zip = gr.DownloadButton("导出 ZIP", interactive=False, size="sm", min_width=100, elem_id="records-export-zip")
+                        records_notice = gr.Markdown("", elem_id="records-notice")
+                pages["records"] = records_page
                 for key, title, message in (
-                    ("records", "记录", "还没有接入记录列表。可先在采集页完成记录并导出 ZIP。"),
                     ("models", "模型", ""),
                     ("settings", "设置", "采集参数当前由 configs/default.yaml 管理。"),
                 ):
@@ -688,6 +779,22 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
     for key, button in nav.items():
         button.click(partial(navigate, key), outputs=list(pages.values()) + list(nav.values()), show_progress="hidden")
     go_records.click(partial(navigate, "records"), outputs=list(pages.values()) + list(nav.values()), show_progress="hidden")
+
+    records_outputs = [records_table, records_selected, records_model_filter, records_count, records_detail,
+                       records_open_replay, records_export_zip, records_export_selected, records_notice]
+    records_inputs = [records_selected, records_search, records_model_filter]
+    records_event = dict(inputs=records_inputs, outputs=records_outputs, show_progress="hidden", concurrency_id="records")
+    records_refresh.click(refresh_records, **records_event)
+    # change also handles paste and Chinese input; this Textbox is never updated by outputs.
+    records_search.change(refresh_records, trigger_mode="always_last", **records_event)
+    records_model_filter.input(refresh_records, **records_event)
+    records_table.select_record(select_record, **records_event)
+    nav["records"].click(refresh_records, **records_event)
+    go_records.click(refresh_records, **records_event)
+    records_replay_outputs = list(dict.fromkeys(dynamic + list(pages.values()) + list(nav.values())
+                                                + [properties, confidence, hint, records_notice]))
+    records_open_replay.click(open_record_replay, inputs=[records_selected, force_enabled], outputs=records_replay_outputs,
+                              show_progress="minimal", concurrency_id="controls")
 
     recon_selection_outputs = [mesh_viewer, recon_title, recon_stats, mesh_placeholder, mesh_download, recon_selected]
     rebuild_outputs = [raw_list, raw_selected, raw_hint, raw_tabs, scan_info, rebuild_control, rebuild_name,
