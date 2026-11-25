@@ -207,10 +207,6 @@ button:focus-visible, a:focus-visible, .headline:focus-visible { outline: 2px so
 .placeholder-page { padding: 28px; min-height: 100%; }
 .placeholder-page h2 { font-family: var(--serif); font-size: 24px; }
 .empty-page { color: var(--muted); padding: 60px 0; }
-.model-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(230px,1fr)); gap: 16px; margin-top: 15px; }
-.model-card { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
-.model-card h2 { font: 600 17px var(--serif); margin-bottom: 12px; }
-.model-card p { font-size: 12px; line-height: 1.6; color: var(--muted); margin-top: 12px; }
 .tag { padding: 3px 8px; background: var(--nav); color: var(--muted); border-radius: 99px; font-size: 11px; }
 .tag.ready { background: #E6EBDD; color: #4F6138; }
 
@@ -556,4 +552,28 @@ button:focus-visible, a:focus-visible, .headline:focus-visible { outline: 2px so
   #records-main > #records-table { max-height: 350px; }
   #records-detail-panel { flex: none !important; width: 100% !important; height: auto; border-left: 0; border-top: 1px solid var(--line); overflow: visible !important; }
   .records-thumbnails { max-width: 420px; }
+}
+
+/* 模型页：以效果图的 980px 内容宽度展示两列卡片，窄窗口改为单列。 */
+#models-page { flex: 1 !important; height: 100%; min-height: 0 !important; padding: 20px 24px !important; overflow-y: auto !important; gap: 0 !important; }
+#models-main { flex: none !important; width: 100% !important; max-width: 980px !important; margin: 0 auto !important; gap: 20px !important; }
+#models-main > .html-container { flex: none !important; padding: 0 !important; }
+#models-page .models-heading h1 { margin: 0 0 4px !important; color: var(--ink); font: 600 22px/1.5 var(--serif) !important; }
+#models-page .models-heading p { color: var(--muted) !important; font-size: 13px !important; line-height: 1.8 !important; }
+#models-page .models-grid { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)) !important; gap: 14px !important; }
+#models-page .model-card { display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; align-content: start; gap: 4px 12px !important; min-width: 0 !important; padding: 14px 16px !important; background: var(--card) !important; border: 1px solid var(--line) !important; border-radius: 12px !important; transition: box-shadow .2s ease !important; }
+#models-page .model-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,.08) !important; }
+#models-page .model-card h3 { margin: 0 !important; color: var(--ink) !important; font: 600 16px/1.5 var(--serif) !important; overflow-wrap: anywhere; }
+#models-page .model-card .chip { align-self: start !important; margin: 0 !important; padding: 2px 9px !important; font-size: 11.5px !important; font-weight: 500 !important; border-radius: 999px !important; }
+#models-page .model-card .chip.ok { background: #E6EBDD !important; color: #4F6138 !important; }
+#models-page .model-card .chip.warn { background: var(--accent-bg) !important; color: var(--accent-d) !important; }
+#models-page .model-card p { grid-column: 1 / -1 !important; margin: 4px 0 8px !important; color: var(--muted) !important; font-size: 13px !important; line-height: 1.6 !important; overflow-wrap: anywhere; }
+#models-page .model-io { grid-column: 1 / -1 !important; display: grid !important; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) !important; gap: 8px !important; align-items: center !important; padding: 9px 10px !important; border-radius: 8px !important; background: var(--paper) !important; font-size: 12.5px !important; }
+#models-page .model-io > div { min-width: 0; overflow-wrap: anywhere; }
+#models-page .model-io small { display: block !important; color: var(--ink3) !important; font-size: 11.5px !important; }
+#models-page .model-io svg { width: 18px !important; height: 18px !important; stroke: var(--ink3) !important; fill: none !important; stroke-width: 1.6 !important; stroke-linecap: round; stroke-linejoin: round; }
+#models-page .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1024px) {
+  #models-page { padding: 20px 16px !important; }
+  #models-page .models-grid { grid-template-columns: minmax(0, 1fr) !important; }
 }

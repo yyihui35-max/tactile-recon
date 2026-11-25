@@ -15,6 +15,7 @@ os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
 
 import cv2
 import gradio as gr
+import yaml
 
 from app.engine import Engine
 from app import reconstruction as recon
@@ -29,9 +30,67 @@ CSS = Path(__file__).with_name("workbench.css").read_text(encoding="utf-8")
 MODEL_CHOICES = list_models()
 PAGES = ("capture", "records", "three_d", "models", "settings")
 
+# 展示元数据独立于推理配置；待接入方向不会加入采集页的模型选项。
+MODEL_METADATA = {
+    "neu_det_yolo26n": {
+        "display_name": "NEU-DET YOLO26n", "status": "ready",
+        "description": "开源检测模型，用来验证整条数据流。mAP50 0.746。",
+        "input_text": "单帧图像", "input_detail": "不需要力",
+        "output_text": "检测框", "output_detail": "类别、置信度",
+    },
+    "biosys_hardness": {
+        "display_name": "BioSyS 硬度", "status": "pending",
+        "description": "组内共享的硬度感知模型，橡胶圈回归用它的数值输出。",
+        "input_text": "三帧图像", "input_detail": "每帧配法向力",
+        "output_text": "力学数值", "output_detail": "换算为硬度",
+    },
+    "fruit_ripeness": {
+        "display_name": "水果成熟度", "status": "pending",
+        "description": "未熟、成熟、过熟三分类。",
+        "input_text": "三帧图像", "input_detail": "每帧配法向力",
+        "output_text": "类别", "output_detail": "三选一",
+    },
+    "palpation_anomaly": {
+        "display_name": "触诊异常", "status": "pending",
+        "description": "判断接触区域下方有没有包埋的硬块。",
+        "input_text": "三帧图像", "input_detail": "每帧配法向力",
+        "output_text": "有 / 无", "output_detail": "附置信度",
+    },
+}
+
 
 def esc(value):
     return html.escape(str(value if value is not None else "—"), quote=True)
+
+
+def render_model_cards(config_path=None):
+    """只读配置生成目录；已就绪表示已接入并配置，不执行模型加载。"""
+    path = Path(config_path) if config_path is not None else REPO_ROOT / "configs" / "models.yaml"
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        logger.warning("模型页无法读取配置 %s：%s", path, error)
+        config = {}
+    configured = config if isinstance(config, dict) else {}
+    cards = ['<div class="models-grid">']
+    # 新登记但尚无展示元数据的模型也保留在目录中，等待补齐说明与接入状态。
+    for name in dict.fromkeys([*MODEL_METADATA, *configured]):
+        meta = MODEL_METADATA.get(name, {
+            "display_name": str(name), "status": "pending",
+            "description": "已在模型配置中登记，展示说明待补充。",
+            "input_text": "输入待补充", "input_detail": "", "output_text": "输出待补充", "output_detail": "",
+        })
+        ready = name in configured and isinstance(configured[name], dict) and meta["status"] == "ready"
+        status_class, status_text = ("ok", "已就绪") if ready else ("warn", "待接入")
+        cards.append(
+            f'<article class="model-card" data-model="{esc(name)}">'
+            f'<h3>{esc(meta["display_name"])}</h3><span class="chip {status_class}">{status_text}</span>'
+            f'<p>{esc(meta["description"])}</p><div class="model-io">'
+            f'<div><span class="sr-only">输入：</span>{esc(meta["input_text"])}<small>{esc(meta["input_detail"])}</small></div>'
+            '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M11 5l4 4-4 4"/></svg>'
+            f'<div><span class="sr-only">输出：</span>{esc(meta["output_text"])}<small>{esc(meta["output_detail"])}</small></div>'
+            '</div></article>')
+    return ''.join(cards) + '</div>'
 
 
 def duration(seconds):
@@ -741,20 +800,15 @@ with gr.Blocks(title="触觉感知与检测", analytics_enabled=False, fill_widt
                             records_export_zip = gr.DownloadButton("导出 ZIP", interactive=False, size="sm", min_width=100, elem_id="records-export-zip")
                         records_notice = gr.Markdown("", elem_id="records-notice")
                 pages["records"] = records_page
-                for key, title, message in (
-                    ("models", "模型", ""),
-                    ("settings", "设置", "采集参数当前由 configs/default.yaml 管理。"),
-                ):
-                    with gr.Column(visible=False, elem_classes="placeholder-page") as page:
-                        gr.Markdown("## " + title)
-                        if key == "models":
-                            cards = ''.join('<div class="model-card"><h2>{}</h2><span class="tag ready">已配置</span><p>{}</p></div>'.format(esc(name), model_hint(name)) for name in MODEL_CHOICES)
-                            cards += ''.join('<div class="model-card"><h2>{}</h2><span class="tag">待接入</span><p>{}</p></div>'.format(name, text) for name, text in (
-                                ("水果分类", "触觉图像 → 整体类别"), ("触诊检测", "触觉图像 → 分类结果"), ("硬度估计", "触觉图像与接触力 → 硬度")))
-                            html_component('<div class="model-grid">{}</div>'.format(cards))
-                        else:
-                            html_component('<div class="empty-page">{}</div>'.format(esc(message)))
-                    pages[key] = page
+                with gr.Column(visible=False, elem_id="models-page") as models_page:
+                    with gr.Column(min_width=0, elem_id="models-main"):
+                        html_component('<div class="models-heading"><h1>模型</h1><p>这里列出已配置模型与待接入方向。各组的模型按统一接口接进来后，会出现在这里和采集页的下拉框里。</p></div>')
+                        html_component(render_model_cards(), elem_id="models-cards")
+                pages["models"] = models_page
+                with gr.Column(visible=False, elem_classes="placeholder-page") as settings_page:
+                    gr.Markdown("## 设置")
+                    html_component('<div class="empty-page">采集参数当前由 configs/default.yaml 管理。</div>')
+                pages["settings"] = settings_page
         bottom = html_component(statusbar(initial), elem_id="statusbar")
         timer = gr.Timer(.25)
 
