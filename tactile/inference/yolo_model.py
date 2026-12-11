@@ -38,6 +38,11 @@ class YoloModel(TactileModel):
         """import ultralytics 并加载权重；权重不存在时给出清楚的错误。"""
         weight_path = resolve_in_data_root(self.weights)
         if not os.path.isfile(weight_path):
+            repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            fallback = os.path.join(repo_root, "weights", self.name, os.path.basename(self.weights))
+            if os.path.isfile(fallback):
+                weight_path = fallback
+        if not os.path.isfile(weight_path):
             raise FileNotFoundError(
                 "找不到权重 {}。先运行 scripts/train_detector.py 训练，"
                 "或把 best.pt 放到这里。".format(weight_path)

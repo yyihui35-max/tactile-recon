@@ -18,3 +18,7 @@ __pycache__/
 *.pkl
 *.pth
 *.pt
+# 仅放行正式随仓发布的轻量权重
+!weights/
+!weights/**/*.pt
+!weights/**/*.pth
